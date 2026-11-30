@@ -42742,7 +42742,10 @@ class InternationalPurchaseView(BaseTokenView):
 
             serializer = InternationalPurchaseSerializer(
                 data=data,
-                context={"request": request}
+                context={
+                    "request": request,
+                    "auth_user": user
+                }
             )
 
             if serializer.is_valid():
@@ -42771,7 +42774,10 @@ class InternationalPurchaseView(BaseTokenView):
                     response_serializer = (
                         InternationalPurchaseSerializer(
                             purchase,
-                            context={"request": request}
+                            context={
+                                "request": request,
+                                "auth_user": user
+                            }
                         )
                     )
 
@@ -42824,7 +42830,10 @@ class InternationalPurchaseView(BaseTokenView):
             serializer = InternationalPurchaseSerializer(
                 purchases,
                 many=True,
-                context={"request": request}
+                context={
+                    "request": request,
+                    "auth_user": user
+                }
             )
 
             return Response({
@@ -42992,7 +43001,10 @@ class InternationalPurchaseFilterView(BaseTokenView):
             serializer = InternationalPurchaseSerializer(
                 paginated_purchases,
                 many=True,
-                context={"request": request}
+                context={
+                    "request": request,
+                    "auth_user": user
+                }
             )
 
             return paginator.get_paginated_response(
@@ -43015,4 +43027,622 @@ class InternationalPurchaseFilterView(BaseTokenView):
             return Response({
                 "status": "error",
                 "message": "An error occurred while fetching international purchases"
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+
+class InternationalPurchaseConfirmView(BaseTokenView):
+
+    def put(self, request, pk):
+
+        try:
+
+            user, error_response = self.get_user_from_token(
+                request
+            )
+
+            if error_response:
+                return error_response
+
+            with transaction.atomic():
+
+                purchase = (
+                    InternationalPurchase.objects
+                    .select_for_update()
+                    .filter(pk=pk)
+                    .first()
+                )
+
+                if not purchase:
+
+                    return Response({
+                        "status": "error",
+                        "message": "International purchase not found"
+                    }, status=status.HTTP_404_NOT_FOUND)
+
+                # Only pending purchases can be confirmed
+                if purchase.status != "pending":
+
+                    return Response({
+                        "status": "error",
+                        "message": (
+                            f"Purchase is already {purchase.status}"
+                        )
+                    }, status=status.HTTP_400_BAD_REQUEST)
+
+                if purchase.ordered_by_id:
+
+                    return Response({
+                        "status": "error",
+                        "message": "Purchase has already been confirmed"
+                    }, status=status.HTTP_400_BAD_REQUEST)
+
+                # Check staff signature
+                if not user.signatur_up:
+
+                    return Response({
+                        "status": "error",
+                        "message": "Please upload your signature before confirming"
+                    }, status=status.HTTP_400_BAD_REQUEST)
+
+                # Assign ordered by details
+                purchase.ordered_by = user
+                purchase.ordered_at = timezone.now()
+
+                purchase.ordered_signature = (
+                    user.signatur_up.name
+                )
+
+                # Change status
+                purchase.status = "confirmed"
+
+                purchase.save(
+                    update_fields=[
+                        "ordered_by",
+                        "ordered_at",
+                        "ordered_signature",
+                        "status",
+                        "updated_at",
+                    ]
+                )
+
+                serializer = InternationalPurchaseSerializer(
+                    purchase,
+                    context={
+                        "request": request,
+                        "auth_user": user
+                    }
+                )
+
+                return Response({
+                    "status": "success",
+                    "message": "International purchase confirmed successfully",
+                    "data": serializer.data
+                }, status=status.HTTP_200_OK)
+
+        except Exception:
+
+            logger.exception(
+                "Error confirming international purchase"
+            )
+
+            return Response({
+                "status": "error",
+                "message": "An error occurred while confirming international purchase"
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+
+class InternationalPurchaseApprovalView(BaseTokenView):
+
+    def put(self, request, pk):
+
+        try:
+
+            user, error_response = self.get_user_from_token(
+                request
+            )
+
+            if error_response:
+                return error_response
+
+            with transaction.atomic():
+
+                # Lock purchase during approval
+                purchase = (
+                    InternationalPurchase.objects
+                    .select_for_update()
+                    .filter(pk=pk)
+                    .first()
+                )
+
+                if not purchase:
+
+                    return Response({
+                        "status": "error",
+                        "message": "International purchase not found"
+                    }, status=status.HTTP_404_NOT_FOUND)
+
+                # Purchase must be confirmed first
+                if purchase.status != "confirmed":
+
+                    return Response({
+                        "status": "error",
+                        "message": (
+                            "Only confirmed purchases can be approved"
+                        )
+                    }, status=status.HTTP_400_BAD_REQUEST)
+
+                if not purchase.ordered_by_id:
+
+                    return Response({
+                        "status": "error",
+                        "message": "Purchase confirmation is required"
+                    }, status=status.HTTP_400_BAD_REQUEST)
+
+                # Existing approved staff
+                approved_users = [
+                    purchase.approved_by_1_id,
+                    purchase.approved_by_2_id,
+                    purchase.approved_by_3_id,
+                ]
+
+                # Prevent duplicate approval
+                if user.id in approved_users:
+
+                    return Response({
+                        "status": "error",
+                        "message": "You have already approved this purchase"
+                    }, status=status.HTTP_400_BAD_REQUEST)
+
+                # Check staff signature
+                if not user.signatur_up:
+
+                    return Response({
+                        "status": "error",
+                        "message": "Please upload your signature before approving"
+                    }, status=status.HTTP_400_BAD_REQUEST)
+
+                approval_time = timezone.now()
+
+                # First person approval
+                if purchase.approved_by_1_id is None:
+
+                    purchase.approved_by_1 = user
+                    purchase.approved_at_1 = approval_time
+
+                    purchase.approved_signature_1 = (
+                        user.signatur_up.name
+                    )
+
+                    approval_level = 1
+
+                # Second person approval
+                elif purchase.approved_by_2_id is None:
+
+                    purchase.approved_by_2 = user
+                    purchase.approved_at_2 = approval_time
+
+                    purchase.approved_signature_2 = (
+                        user.signatur_up.name
+                    )
+
+                    approval_level = 2
+
+                # Third person approval
+                elif purchase.approved_by_3_id is None:
+
+                    purchase.approved_by_3 = user
+                    purchase.approved_at_3 = approval_time
+
+                    purchase.approved_signature_3 = (
+                        user.signatur_up.name
+                    )
+
+                    approval_level = 3
+
+                else:
+
+                    return Response({
+                        "status": "error",
+                        "message": "All three approvals are already completed"
+                    }, status=status.HTTP_400_BAD_REQUEST)
+
+                # Count completed approvals
+                approval_count = sum([
+                    bool(purchase.approved_by_1_id),
+                    bool(purchase.approved_by_2_id),
+                    bool(purchase.approved_by_3_id),
+                ])
+
+                # Change status only after 3 approvals
+                if approval_count == 3:
+
+                    purchase.status = "approved"
+
+                else:
+
+                    purchase.status = "confirmed"
+
+                purchase.save(
+                    update_fields=[
+                        f"approved_by_{approval_level}",
+                        f"approved_at_{approval_level}",
+                        f"approved_signature_{approval_level}",
+                        "status",
+                        "updated_at",
+                    ]
+                )
+
+                serializer = InternationalPurchaseSerializer(
+                    purchase,
+                    context={
+                        "request": request,
+                        "auth_user": user
+                    }
+                )
+
+                return Response({
+
+                    "status": "success",
+
+                    "message": (
+                        "International purchase fully approved"
+                        if approval_count == 3
+                        else (
+                            f"Approval {approval_count} of 3 "
+                            "completed successfully"
+                        )
+                    ),
+
+                    "approval_level": approval_level,
+                    "approval_count": approval_count,
+                    "required_approvals": 3,
+                    "purchase_status": purchase.status,
+                    "data": serializer.data
+
+                }, status=status.HTTP_200_OK)
+
+        except Exception:
+
+            logger.exception(
+                "Error approving international purchase"
+            )
+
+            return Response({
+                "status": "error",
+                "message": "An error occurred while approving international purchase"
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+
+import json
+
+from rest_framework.exceptions import (
+    ValidationError as DRFValidationError,
+    ParseError,
+)
+
+
+class InternationalPurchaseDetailView(BaseTokenView):
+
+    parser_classes = [
+        JSONParser,
+        MultiPartParser,
+        FormParser
+    ]
+
+    # ==========================================
+    # GET INTERNATIONAL PURCHASE BY ID
+    # ==========================================
+
+    def get(self, request, pk):
+
+        try:
+
+            user, error_response = self.get_user_from_token(
+                request
+            )
+
+            if error_response:
+                return error_response
+
+            purchase = (
+                InternationalPurchase.objects
+                .select_related(
+                    "buyer",
+                    "supplierCountry",
+                    "prepared_by",
+                    "ordered_by",
+                    "approved_by_1",
+                    "approved_by_2",
+                    "approved_by_3"
+                )
+                .prefetch_related("items")
+                .get(pk=pk)
+            )
+
+            serializer = InternationalPurchaseSerializer(
+                purchase,
+                context={
+                    "request": request,
+                    "auth_user": user
+                }
+            )
+
+            return Response({
+                "status": "success",
+                "message": (
+                    "International purchase fetched successfully"
+                ),
+                "data": serializer.data
+
+            }, status=status.HTTP_200_OK)
+
+        except InternationalPurchase.DoesNotExist:
+
+            return Response({
+                "status": "error",
+                "message": "International purchase not found"
+
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        except Exception:
+
+            logger.exception(
+                "Error fetching international purchase ID: %s",
+                pk
+            )
+
+            return Response({
+                "status": "error",
+                "message": (
+                    "An error occurred while fetching "
+                    "international purchase"
+                )
+
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    # ==========================================
+    # UPDATE INTERNATIONAL PURCHASE BY ID
+    # ==========================================
+
+    def put(self, request, pk):
+
+        try:
+
+            user, error_response = self.get_user_from_token(
+                request
+            )
+
+            if error_response:
+                return error_response
+
+            with transaction.atomic():
+
+                # Lock purchase during update
+                purchase = (
+                    InternationalPurchase.objects
+                    .select_for_update()
+                    .get(pk=pk)
+                )
+
+                # Copy request data
+                if hasattr(request.data, "dict"):
+
+                    data = request.data.dict()
+
+                else:
+
+                    data = request.data.copy()
+
+                # Preserve existing status
+                data.pop("status", None)
+
+                # Protect system-generated fields
+                protected_fields = [
+                    "id",
+                    "invoice",
+
+                    "prepared_by",
+                    "prepared_at",
+                    "prepared_signature",
+
+                    "ordered_by",
+                    "ordered_at",
+                    "ordered_signature",
+
+                    "approved_by_1",
+                    "approved_at_1",
+                    "approved_signature_1",
+
+                    "approved_by_2",
+                    "approved_at_2",
+                    "approved_signature_2",
+
+                    "approved_by_3",
+                    "approved_at_3",
+                    "approved_signature_3",
+
+                    "created_at",
+                    "updated_at",
+                ]
+
+                for field in protected_fields:
+
+                    data.pop(field, None)
+
+                # ==========================================
+                # HANDLE PURCHASE ITEMS
+                # ==========================================
+
+                if "items" in data:
+
+                    items = data.get("items")
+
+                    # Decode JSON string for multipart requests
+                    if isinstance(items, str):
+
+                        try:
+
+                            items = json.loads(items)
+
+                        except (
+                            json.JSONDecodeError,
+                            TypeError
+                        ):
+
+                            return Response({
+                                "status": "error",
+                                "message": (
+                                    "Invalid items JSON format"
+                                )
+
+                            }, status=status.HTTP_400_BAD_REQUEST)
+
+                    # Validate items format
+                    if not isinstance(items, list):
+
+                        return Response({
+                            "status": "error",
+                            "message": "Items must be a list"
+
+                        }, status=status.HTTP_400_BAD_REQUEST)
+
+                    # Handle product images
+                    for index, item in enumerate(items):
+
+                        if not isinstance(item, dict):
+
+                            return Response({
+                                "status": "error",
+                                "message": (
+                                    f"Invalid item at index {index}"
+                                )
+
+                            }, status=status.HTTP_400_BAD_REQUEST)
+
+                        # Get newly uploaded image
+                        image = request.FILES.get(
+                            f"item_image_{index}"
+                        )
+
+                        if image:
+
+                            item["image"] = image
+
+                        elif isinstance(
+                            item.get("image"), str
+                        ):
+
+                            # Preserve existing image when
+                            # frontend sends existing image URL
+                            item.pop("image", None)
+
+                    data["items"] = items
+
+                # ==========================================
+                # VALIDATE UPDATE DATA
+                # ==========================================
+
+                serializer = InternationalPurchaseUpdateSerializer(
+                    purchase,
+                    data=data,
+                    partial=True,
+                    context={
+                        "request": request,
+                        "auth_user": user
+                    }
+                )
+
+                if not serializer.is_valid():
+
+                    return Response({
+                        "status": "error",
+                        "message": "Validation failed",
+                        "errors": serializer.errors
+
+                    }, status=status.HTTP_400_BAD_REQUEST)
+
+                # Save purchase and items
+                updated_purchase = serializer.save()
+
+                # Fetch updated purchase details
+                updated_purchase = (
+                    InternationalPurchase.objects
+                    .select_related(
+                        "buyer",
+                        "supplierCountry",
+                        "prepared_by",
+                        "ordered_by",
+                        "approved_by_1",
+                        "approved_by_2",
+                        "approved_by_3"
+                    )
+                    .prefetch_related("items")
+                    .get(pk=updated_purchase.pk)
+                )
+
+                # Serialize complete updated data
+                response_serializer = (
+                    InternationalPurchaseSerializer(
+                        updated_purchase,
+                        context={
+                            "request": request,
+                            "auth_user": user
+                        }
+                    )
+                )
+
+                response_data = response_serializer.data
+
+            return Response({
+                "status": "success",
+                "message": (
+                    "International purchase updated successfully"
+                ),
+                "data": response_data
+
+            }, status=status.HTTP_200_OK)
+
+        except InternationalPurchase.DoesNotExist:
+
+            return Response({
+                "status": "error",
+                "message": "International purchase not found"
+
+            }, status=status.HTTP_404_NOT_FOUND)
+
+        except DRFValidationError as e:
+
+            return Response({
+                "status": "error",
+                "message": "Validation failed",
+                "errors": e.detail
+
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        except ParseError as e:
+
+            return Response({
+                "status": "error",
+                "message": "Invalid request data",
+                "errors": str(e)
+
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        except Exception:
+
+            logger.exception(
+                "Error updating international purchase ID: %s",
+                pk
+            )
+
+            return Response({
+                "status": "error",
+                "message": (
+                    "An error occurred while updating "
+                    "international purchase"
+                )
+
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
