@@ -5308,6 +5308,12 @@ class InternationalPurchaseSerializer(serializers.ModelSerializer):
     total_quantity = serializers.SerializerMethodField()
     grand_total = serializers.SerializerMethodField()
 
+    approval_count = serializers.SerializerMethodField()
+    approval_progress = serializers.SerializerMethodField()
+    can_confirm = serializers.SerializerMethodField()
+    can_approve = serializers.SerializerMethodField()
+    is_approved_by_me = serializers.SerializerMethodField()
+
     class Meta:
         model = InternationalPurchase
 
@@ -5351,6 +5357,12 @@ class InternationalPurchaseSerializer(serializers.ModelSerializer):
             "approved_by_3_name",
             "approved_at_3",
             "approved_signature_3",
+
+            "approval_count",
+            "approval_progress",
+            "can_confirm",
+            "can_approve",
+            "is_approved_by_me",
 
             "items",
             "total_quantity",
@@ -5454,3 +5466,280 @@ class InternationalPurchaseSerializer(serializers.ModelSerializer):
             )
 
         return purchase
+
+    def get_approval_count(self, obj):
+
+        return sum([
+            bool(obj.approved_by_1_id),
+            bool(obj.approved_by_2_id),
+            bool(obj.approved_by_3_id),
+        ])
+
+
+    def get_approval_progress(self, obj):
+
+        return f"{self.get_approval_count(obj)}/3"
+
+
+    def get_is_approved_by_me(self, obj):
+
+        user = self.context.get("auth_user")
+
+        if not user:
+            return False
+
+        return user.id in [
+            obj.approved_by_1_id,
+            obj.approved_by_2_id,
+            obj.approved_by_3_id,
+        ]
+
+
+    def get_can_confirm(self, obj):
+
+        user = self.context.get("auth_user")
+
+        if not user:
+            return False
+
+        return (
+            user.approval_status == "approved"
+            and obj.status == "pending"
+            and obj.ordered_by_id is None
+        )
+
+
+    def get_can_approve(self, obj):
+
+        user = self.context.get("auth_user")
+
+        if not user:
+            return False
+
+        if user.approval_status != "approved":
+            return False
+
+        if obj.status != "confirmed":
+            return False
+
+        if not obj.ordered_by_id:
+            return False
+
+        if self.get_approval_count(obj) >= 3:
+            return False
+
+        if self.get_is_approved_by_me(obj):
+            return False
+
+        return True
+
+
+
+class InternationalPurchaseOrderItemUpdateSerializer(serializers.ModelSerializer):
+
+    id = serializers.IntegerField(
+        required=False,
+        min_value=1
+    )
+
+    class Meta:
+        model = InternationalPurchaseOrderItem
+
+        fields = [
+            "id",
+            "product_name",
+            "color",
+            "size",
+            "total_pcs",
+            "unit_price",
+            "total_price",
+            "image",
+            "note",
+            "created_at",
+            "updated_at",
+        ]
+
+        read_only_fields = [
+            "total_price",
+            "created_at",
+            "updated_at",
+        ]
+
+
+class InternationalPurchaseUpdateSerializer(InternationalPurchaseSerializer):
+
+    items = InternationalPurchaseOrderItemUpdateSerializer(
+        many=True,
+        required=False
+    )
+
+    def validate_items(self, value):
+
+        if not value:
+            raise serializers.ValidationError(
+                "At least one purchase order item is required."
+            )
+
+        existing_items = {}
+
+        if self.instance:
+
+            existing_items = {
+                item.id: item
+                for item in self.instance.items.all()
+            }
+
+        received_ids = set()
+
+        for index, item in enumerate(value, start=1):
+
+            item_id = item.get("id")
+            existing_item = None
+
+            if item_id is not None:
+
+                if item_id not in existing_items:
+
+                    raise serializers.ValidationError(
+                        f"Item {index}: Invalid item ID {item_id}."
+                    )
+
+                if item_id in received_ids:
+
+                    raise serializers.ValidationError(
+                        f"Item {index}: Duplicate item ID."
+                    )
+
+                received_ids.add(item_id)
+
+                existing_item = existing_items[item_id]
+
+            quantity = item.get(
+                "total_pcs",
+                existing_item.total_pcs
+                if existing_item else None
+            )
+
+            unit_price = item.get(
+                "unit_price",
+                existing_item.unit_price
+                if existing_item else None
+            )
+
+            if quantity is None or quantity <= 0:
+
+                raise serializers.ValidationError(
+                    f"Item {index}: Quantity must be greater than zero."
+                )
+
+            if unit_price is None or unit_price < 0:
+
+                raise serializers.ValidationError(
+                    f"Item {index}: Enter a valid unit price."
+                )
+
+            total_price = quantity * unit_price
+
+            if total_price > Decimal("9999999999.99"):
+
+                raise serializers.ValidationError(
+                    f"Item {index}: Total price exceeds the allowed limit."
+                )
+
+        return value
+
+    @transaction.atomic
+    def update(self, instance, validated_data):
+
+        # Extract purchase items
+        items_data = validated_data.pop("items", None)
+
+        # Prevent status changes
+        validated_data.pop("status", None)
+
+        # Update purchase details
+        for field, value in validated_data.items():
+
+            setattr(instance, field, value)
+
+        instance.save()
+
+        # Update items only if provided
+        if items_data is not None:
+
+            existing_items = {
+                item.id: item
+                for item in instance.items.all()
+            }
+
+            updated_item_ids = []
+
+            for item_data in items_data:
+
+                item_id = item_data.pop("id", None)
+
+                # Update existing item
+                if item_id is not None:
+
+                    item = existing_items.get(item_id)
+
+                    if item is None:
+
+                        raise serializers.ValidationError({
+                            "items": f"Invalid item ID {item_id}"
+                        })
+
+                    for field, value in item_data.items():
+
+                        setattr(item, field, value)
+
+                    quantity = item.total_pcs or 0
+
+                    unit_price = (
+                        item.unit_price or Decimal("0.00")
+                    )
+
+                    item.total_price = (
+                        quantity * unit_price
+                    )
+
+                    item.save()
+
+                    updated_item_ids.append(item.id)
+
+                # Create new item
+                else:
+
+                    quantity = item_data.get(
+                        "total_pcs", 0
+                    )
+
+                    unit_price = item_data.get(
+                        "unit_price", Decimal("0.00")
+                    )
+
+                    item_data["total_price"] = (
+                        quantity * unit_price
+                    )
+
+                    new_item = (
+                        InternationalPurchaseOrderItem
+                        .objects.create(
+                            international_purchase=instance,
+                            **item_data
+                        )
+                    )
+
+                    updated_item_ids.append(new_item.id)
+
+            # Delete items removed from the purchase
+            instance.items.exclude(
+                id__in=updated_item_ids
+            ).delete()
+
+        # Clear prefetched cache
+        if hasattr(instance, "_prefetched_objects_cache"):
+
+            instance._prefetched_objects_cache = {}
+
+        return instance
