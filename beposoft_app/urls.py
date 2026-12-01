@@ -473,6 +473,7 @@ urlpatterns = [
     path("api/international/purchase/<int:pk>/confirm/", InternationalPurchaseConfirmView.as_view()),
     path("api/international/purchase/<int:pk>/approve/", InternationalPurchaseApprovalView.as_view()),
     path("api/international/purchase/<int:pk>/item/", InternationalPurchaseDetailView.as_view()),
+    path("api/international/purchase/<str:invoice_number>/", GenerateInternationalPurchaseOrder),
 
     path("api/vehicles/", VehicleView.as_view()),
     path("api/vehicles/<int:pk>/", VehicleDetailView.as_view()),
