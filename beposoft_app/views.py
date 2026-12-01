@@ -43646,3 +43646,139 @@ class InternationalPurchaseDetailView(BaseTokenView):
                 )
 
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+
+def GenerateInternationalPurchaseOrder(request, invoice_number):
+    try:
+
+        print(f"Generating International Purchase Order: {invoice_number}")
+
+        order = get_object_or_404(
+            InternationalPurchase.objects.select_related(
+                "buyer",
+                "supplierCountry",
+                "prepared_by",
+                "prepared_by__department_id",
+                "ordered_by",
+                "ordered_by__department_id",
+                "approved_by_1",
+                "approved_by_2",
+                "approved_by_3",
+            ),
+            invoice=invoice_number
+        )
+
+        items = list(
+            order.items.all().order_by("id")
+        )
+
+        total_quantity = 0
+        grand_total = Decimal("0.00")
+
+        for item in items:
+
+            quantity = item.total_pcs or 0
+            unit_price = item.unit_price or Decimal("0.00")
+
+            total_price = (
+                item.total_price
+                if item.total_price is not None
+                else unit_price * quantity
+            )
+
+            # Template values only
+            item.display_quantity = quantity
+            item.display_unit_price = unit_price
+            item.display_total_price = total_price
+
+            total_quantity += quantity
+            grand_total += total_price
+
+        approvals = [
+            {
+                "title": "CORE MEMBER 1",
+                "user": order.approved_by_1,
+                "date": order.approved_at_1,
+                "signature": order.approved_signature_1,
+            },
+            {
+                "title": "CORE MEMBER 2",
+                "user": order.approved_by_2,
+                "date": order.approved_at_2,
+                "signature": order.approved_signature_2,
+            },
+            {
+                "title": "CORE MEMBER 3",
+                "user": order.approved_by_3,
+                "date": order.approved_at_3,
+                "signature": order.approved_signature_3,
+            },
+        ]
+
+        all_approved = all(
+            approval["user"]
+            and approval["date"]
+            and approval["signature"]
+            for approval in approvals
+        )
+
+        context = {
+            "order": order,
+            "items": items,
+            "total_quantity": total_quantity,
+            "total_items": len(items),
+            "grand_total": grand_total,
+            "approvals": approvals,
+            "all_approved": all_approved,
+            "currency": "USD",
+            "currency_symbol": "$",
+        }
+
+        print("International Purchase Order Details")
+        print(f"Invoice Number: {order.invoice}")
+        print(f"Total Items: {len(items)}")
+        print(f"Total Quantity: {total_quantity}")
+        print(f"Grand Total: {grand_total}")
+        print(f"All Approved: {all_approved}")
+
+        return render(
+            request,
+            "international_purchase_order.html",
+            context
+        )
+
+    except Http404:
+
+        print(f"Purchase order not found: {invoice_number}")
+
+        return JsonResponse(
+            {
+                "status": "error",
+                "message": "International purchase order not found.",
+                "invoice": invoice_number,
+            },
+            status=404
+        )
+
+    except Exception as e:
+
+        print("Error generating International Purchase Order")
+        print(f"Invoice Number: {invoice_number}")
+        print(f"Error: {str(e)}")
+
+        traceback.print_exc()
+
+        logger.exception(
+            "Error generating international purchase order: %s",
+            invoice_number
+        )
+
+        return JsonResponse(
+            {
+                "status": "error",
+                "message": "An error occurred while generating the international purchase order.",
+                "invoice": invoice_number,
+            },
+            status=500
+        )
