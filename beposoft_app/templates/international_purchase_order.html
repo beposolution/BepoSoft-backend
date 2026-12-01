@@ -29,14 +29,18 @@
             box-sizing: border-box;
         }
 
+        html,
         body {
             margin: 0;
             padding: 0;
+        }
+
+        body {
             background: #e9edf3;
             font-family: Arial, Helvetica, sans-serif;
             font-size: 11px;
             color: #111111;
-            line-height: 1.45;
+            line-height: 1.35;
         }
 
         .invoice-wrapper {
@@ -47,22 +51,30 @@
 
         #purchase-order {
             width: 210mm;
-            min-height: 297mm;
+            min-height: 0;
+            height: auto;
             margin: 0 auto;
             background: #ffffff;
             box-shadow: 0 4px 20px rgba(0, 0, 0, 0.12);
         }
 
-        /* HEADER */
+        /* =====================================
+           HEADER
+        ====================================== */
 
         .header {
             background: var(--navy);
             color: white;
-            padding: 20px 25px;
+            padding: 15px 22px;
             display: flex;
             justify-content: space-between;
             align-items: flex-start;
             gap: 15px;
+        }
+
+        .header-left {
+            flex: 1;
+            min-width: 0;
         }
 
         .company-name {
@@ -72,6 +84,7 @@
             line-height: 1.15;
             letter-spacing: 0.3px;
             margin: 0 0 5px;
+            overflow-wrap: anywhere;
         }
 
         .company-tagline {
@@ -109,21 +122,23 @@
         }
 
         .content {
-            padding: 18px 25px;
+            padding: 12px 22px 5px;
         }
 
-        /* BUYER AND SUPPLIER */
+        /* =====================================
+           BUYER AND SUPPLIER
+        ====================================== */
 
         .party-grid {
             display: grid;
             grid-template-columns: 1fr 1fr;
-            gap: 18px;
-            margin-bottom: 15px;
+            gap: 15px;
+            margin-bottom: 10px;
         }
 
         .party-box {
             border: 1.5px solid #111111;
-            padding: 9px 11px;
+            padding: 7px 10px;
             min-width: 0;
             overflow-wrap: anywhere;
         }
@@ -144,19 +159,22 @@
         }
 
         .detail-line {
-            margin: 2px 0;
+            margin: 1px 0;
             font-size: 10.5px;
+            line-height: 1.35;
         }
 
         .detail-label {
             font-weight: 600;
         }
 
-        /* STATUS */
+        /* =====================================
+           STATUS
+        ====================================== */
 
         .status {
             display: inline-block;
-            padding: 3px 10px;
+            padding: 2px 8px;
             border: 1px solid #b7c2d6;
             background: #edf1f7;
             color: #334155;
@@ -184,19 +202,23 @@
             border-color: #e4a1a1;
         }
 
-        /* BLUE SECTION BAR */
+        /* =====================================
+           PRODUCT SECTION BAR
+        ====================================== */
 
         .section-bar {
             background: var(--blue);
             color: white;
-            padding: 8px 11px;
+            padding: 6px 10px;
             font-size: 11px;
             font-weight: 800;
             letter-spacing: 0.2px;
-            margin-bottom: 8px;
+            margin-bottom: 6px;
         }
 
-        /* PRODUCT TABLE */
+        /* =====================================
+           PRODUCT TABLE
+        ====================================== */
 
         .product-table {
             width: 100%;
@@ -212,7 +234,7 @@
         }
 
         .product-table th {
-            padding: 9px 3px;
+            padding: 7px 3px;
             font-size: 8.5px;
             text-transform: uppercase;
             font-weight: 700;
@@ -225,7 +247,7 @@
         }
 
         .product-table td {
-            padding: 8px 4px;
+            padding: 6px 4px;
             text-align: center;
             border-bottom: 1px solid #555555;
             vertical-align: middle;
@@ -258,14 +280,14 @@
 
         .product-table .amount,
         .product-table .unit-price {
-            white-space: nowrap;
             font-size: 9px;
+            overflow-wrap: anywhere;
         }
 
         .product-image {
             display: block;
-            width: 43px;
-            height: 43px;
+            width: 38px;
+            height: 38px;
             object-fit: contain;
             margin: 0 auto;
             background: white;
@@ -284,10 +306,12 @@
             font-weight: 800;
             font-size: 10px;
             border-top: 1.5px solid #111111;
-            padding: 10px 4px;
+            padding: 8px 4px;
         }
 
-        /* GRAND TOTAL */
+        /* =====================================
+           GRAND TOTAL
+        ====================================== */
 
         .grand-total-bar {
             background: var(--dark-blue);
@@ -296,52 +320,56 @@
             justify-content: space-between;
             align-items: center;
             gap: 10px;
-            padding: 10px 11px;
+            padding: 7px 10px;
             font-size: 12px;
             font-weight: 800;
         }
 
         .grand-total-value {
-            font-size: 15px;
+            font-size: 14px;
             white-space: nowrap;
         }
 
-        /* TERMS AND NOTES */
+        /* =====================================
+           TERMS AND QUALITY NOTES
+        ====================================== */
 
         .terms-section {
-            margin-top: 16px;
-            margin-bottom: 18px;
+            margin-top: 10px;
+            margin-bottom: 10px;
         }
 
         .terms-title {
             color: #15396d;
             font-size: 12px;
             font-weight: 800;
-            margin-bottom: 6px;
+            margin-bottom: 5px;
         }
 
         .terms-content {
             font-size: 10px;
-            line-height: 1.65;
+            line-height: 1.4;
             overflow-wrap: anywhere;
         }
 
-        /* APPROVAL */
+        /* =====================================
+           APPROVAL SECTION
+        ====================================== */
 
         .approval-bar {
             background: var(--dark-blue);
             color: white;
             font-size: 11px;
             font-weight: 800;
-            padding: 9px 11px;
-            margin-bottom: 10px;
+            padding: 7px 10px;
+            margin-bottom: 7px;
         }
 
         .approval-grid-two {
             display: grid;
             grid-template-columns: 1fr 1fr;
-            gap: 18px;
-            margin-bottom: 12px;
+            gap: 15px;
+            margin-bottom: 8px;
         }
 
         .approval-grid-three {
@@ -352,9 +380,9 @@
 
         .signature-box {
             border: 1.5px solid #111111;
-            padding: 8px 11px;
+            padding: 6px 10px;
             min-width: 0;
-            min-height: 110px;
+            min-height: 85px;
             overflow-wrap: anywhere;
         }
 
@@ -362,7 +390,7 @@
             font-size: 10.5px;
             font-weight: 800;
             color: #17488b;
-            margin-bottom: 6px;
+            margin-bottom: 4px;
             text-transform: uppercase;
         }
 
@@ -370,30 +398,31 @@
             font-size: 10px;
             font-weight: 800;
             color: #111111;
-            margin-bottom: 5px;
+            margin-bottom: 4px;
         }
 
         .signature-line {
             font-size: 10px;
-            margin: 3px 0;
+            margin: 2px 0;
         }
 
         .signature-area {
-            height: 38px;
+            height: 30px;
             display: flex;
             align-items: center;
             gap: 5px;
         }
 
         .signature-image {
-            max-width: 125px;
-            max-height: 35px;
+            max-width: 110px;
+            max-height: 28px;
             object-fit: contain;
         }
 
         .blank-line {
             display: inline-block;
             width: 100px;
+            max-width: 65%;
             border-bottom: 1px solid #444444;
             height: 12px;
         }
@@ -401,55 +430,86 @@
         .signature-status {
             font-size: 9px;
             color: #666666;
-            margin-top: 4px;
+            margin-top: 3px;
         }
 
         .core-heading {
             color: #17488b;
             font-size: 11px;
             font-weight: 800;
-            margin-bottom: 6px;
+            margin-bottom: 5px;
         }
 
         .approval-note {
-            margin-top: 8px;
+            margin-top: 5px;
             font-size: 9px;
             font-weight: 600;
             color: #555555;
         }
 
-        /* SUPPLIER ACCEPTANCE */
+        /* =====================================
+           SUPPLIER ACCEPTANCE
+        ====================================== */
 
         .supplier-acceptance {
             border-top: 1px solid #777777;
-            margin-top: 15px;
-            padding-top: 8px;
+            margin-top: 8px;
+            padding-top: 5px;
             font-size: 10px;
         }
 
         .acceptance-line {
             display: inline-block;
             width: 180px;
+            max-width: 100%;
             border-bottom: 1px solid #111111;
             margin-left: 5px;
         }
 
-        /* FOOTER */
+        /* =====================================
+           FOOTER - PAGE OVERFLOW FIX
+        ====================================== */
+
+        .document-end {
+            break-inside: avoid;
+            page-break-inside: avoid;
+        }
 
         .footer {
-            padding: 12px 25px 18px;
+            padding: 8px 0 3px;
+            margin: 0;
             display: flex;
             justify-content: space-between;
+            align-items: flex-end;
             gap: 10px;
             color: #666666;
             font-size: 8px;
+            line-height: 1.2;
+
+            break-inside: avoid;
+            page-break-inside: avoid;
+
+            break-before: avoid;
+            page-break-before: avoid;
         }
 
-        /* ACTION BUTTONS */
+        .footer-left {
+            flex: 1;
+            overflow-wrap: anywhere;
+        }
+
+        .footer-right {
+            text-align: right;
+        }
+
+        /* =====================================
+           ACTION BUTTONS
+        ====================================== */
 
         .action-bar {
             display: flex;
             justify-content: center;
+            flex-wrap: wrap;
             gap: 10px;
             padding: 15px;
         }
@@ -474,22 +534,36 @@
             cursor: wait;
         }
 
-        /* PAGE BREAK CONTROL */
+        /* =====================================
+           PAGE BREAK CONTROL
+        ====================================== */
 
         tr,
         .party-box,
         .signature-box,
         .grand-total-bar,
-        .supplier-acceptance {
+        .approval-grid-two,
+        .approval-grid-three,
+        .document-end {
             break-inside: avoid;
             page-break-inside: avoid;
+        }
+
+        .section-bar,
+        .approval-bar,
+        .core-heading,
+        .terms-title {
+            break-after: avoid;
+            page-break-after: avoid;
         }
 
         thead {
             display: table-header-group;
         }
 
-        /* MOBILE */
+        /* =====================================
+           MOBILE RESPONSIVE
+        ====================================== */
 
         @media screen and (max-width: 800px) {
 
@@ -502,41 +576,56 @@
             #purchase-order {
                 width: 210mm;
                 min-width: 210mm;
+                min-height: 0;
                 margin: 0;
             }
 
         }
 
-        /* PRINT */
+        /* =====================================
+           A4 PRINT SETTINGS
+        ====================================== */
 
         @page {
             size: A4 portrait;
-            margin: 6mm;
+            margin: 5mm;
         }
 
         @media print {
 
+            html,
             body {
-                background: white;
-                -webkit-print-color-adjust: exact;
-                print-color-adjust: exact;
+                width: auto !important;
+                height: auto !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                background: #ffffff !important;
+
+                -webkit-print-color-adjust: exact !important;
+                print-color-adjust: exact !important;
             }
 
-            .no-print {
+            .no-print,
+            .action-bar {
                 display: none !important;
             }
 
             .invoice-wrapper {
-                padding: 0;
-                overflow: visible;
+                width: 100% !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                overflow: visible !important;
             }
 
             #purchase-order {
-                width: 100%;
-                min-width: 0;
-                min-height: 0;
-                margin: 0;
-                box-shadow: none;
+                width: 100% !important;
+                min-width: 0 !important;
+                min-height: 0 !important;
+                height: auto !important;
+                max-height: none !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                box-shadow: none !important;
             }
 
             .header,
@@ -544,9 +633,32 @@
             .approval-bar,
             .grand-total-bar,
             .product-table th,
-            .product-table td {
-                -webkit-print-color-adjust: exact;
-                print-color-adjust: exact;
+            .product-table td,
+            .status {
+
+                -webkit-print-color-adjust: exact !important;
+                print-color-adjust: exact !important;
+
+            }
+
+            .content {
+                padding: 12px 22px 0 !important;
+            }
+
+            .footer {
+                margin: 0 !important;
+                padding: 6px 0 0 !important;
+
+                break-inside: avoid !important;
+                page-break-inside: avoid !important;
+
+                break-before: avoid !important;
+                page-break-before: avoid !important;
+            }
+
+            .document-end {
+                break-inside: avoid !important;
+                page-break-inside: avoid !important;
             }
 
         }
@@ -567,19 +679,25 @@
 
         <header class="header">
 
-            <div>
+            <div class="header-left">
 
                 <h1 class="company-name">
+
                     {{ order.buyer.name|default:"INTERNATIONAL PURCHASE" }}
+
                 </h1>
 
                 <div class="company-tagline">
+
                     SPORTS &amp; SAFETY EQUIPMENT
+
                 </div>
 
                 <div class="company-subtitle">
+
                     Buyer / Importer:
                     {{ order.buyer.name|default:"-" }}
+
                 </div>
 
             </div>
@@ -587,15 +705,21 @@
             <div class="header-right">
 
                 <h2 class="po-title">
+
                     PURCHASE ORDER
+
                 </h2>
 
                 <div class="po-subtitle">
+
                     INTERNATIONAL PURCHASE
+
                 </div>
 
                 <div class="po-number">
+
                     PO No: {{ order.invoice }}
+
                 </div>
 
             </div>
@@ -615,41 +739,61 @@
                 <div class="party-box">
 
                     <div class="section-heading">
+
                         BUYER
+
                     </div>
 
                     <div class="party-name">
+
                         {{ order.buyer.name|default:"-" }}
+
                     </div>
 
                     <div class="detail-line">
+
                         {{ order.buyer.address|default:"-" }}
+
                     </div>
 
                     <div class="detail-line">
+
                         {{ order.buyer.city|default:"" }}
                         {{ order.buyer.zip|default:"" }}
                         {{ order.buyer.country|default:"" }}
+
                     </div>
 
                     <div class="detail-line">
+
                         <span class="detail-label">GSTIN:</span>
+
                         {{ order.buyer.gst|default:"-" }}
+
                     </div>
 
                     <div class="detail-line">
+
                         <span class="detail-label">Phone:</span>
+
                         {{ order.buyer.phone|default:"-" }}
+
                     </div>
 
                     <div class="detail-line">
+
                         <span class="detail-label">Email:</span>
+
                         {{ order.buyer.email|default:"-" }}
+
                     </div>
 
                     <div class="detail-line">
+
                         <span class="detail-label">Order Date:</span>
+
                         {{ order.date|date:"d F Y" }}
+
                     </div>
 
                     <div class="detail-line">
@@ -657,7 +801,9 @@
                         <span class="detail-label">Status:</span>
 
                         <span class="status status-{{ order.status }}">
+
                             {{ order.get_status_display }}
+
                         </span>
 
                     </div>
@@ -669,37 +815,57 @@
                 <div class="party-box">
 
                     <div class="section-heading">
+
                         SUPPLIER / FACTORY
+
                     </div>
 
                     <div class="detail-line">
+
                         <span class="detail-label">Company:</span>
+
                         {{ order.supplierCompany|default:"-" }}
+
                     </div>
 
                     <div class="detail-line">
+
                         <span class="detail-label">Contact Person:</span>
+
                         {{ order.supplierName|default:"-" }}
+
                     </div>
 
                     <div class="detail-line">
+
                         <span class="detail-label">Phone:</span>
+
                         {{ order.supplierPhone|default:"-" }}
+
                     </div>
 
                     <div class="detail-line">
+
                         <span class="detail-label">Email:</span>
+
                         {{ order.supplierEmail|default:"-" }}
+
                     </div>
 
                     <div class="detail-line">
+
                         <span class="detail-label">Address:</span>
+
                         {{ order.supplierAddress|default:"-" }}
+
                     </div>
 
                     <div class="detail-line">
+
                         <span class="detail-label">Country:</span>
+
                         {{ order.supplierCountry.country_name|default:"-" }}
+
                     </div>
 
                 </div>
@@ -713,11 +879,17 @@
             <div class="section-bar">
 
                 PRODUCT DETAILS
+
                 &nbsp; - &nbsp;
+
                 TOTAL ITEMS: {{ total_items }}
+
                 &nbsp; - &nbsp;
+
                 TOTAL: {{ total_quantity }} PCS
+
                 &nbsp; - &nbsp;
+
                 CURRENCY: {{ currency }}
 
             </div>
@@ -729,6 +901,7 @@
             <table class="product-table">
 
                 <colgroup>
+
                     <col style="width: 4%;">
                     <col style="width: 8%;">
                     <col style="width: 23%;">
@@ -738,20 +911,31 @@
                     <col style="width: 11%;">
                     <col style="width: 13%;">
                     <col style="width: 13%;">
+
                 </colgroup>
 
                 <thead>
 
                     <tr>
+
                         <th>SL</th>
+
                         <th>IMAGE</th>
+
                         <th>PRODUCT NAME</th>
+
                         <th>COLOUR / PANTONE</th>
+
                         <th>SIZE</th>
+
                         <th>TOTAL PCS</th>
+
                         <th>UNIT PRICE</th>
+
                         <th>AMOUNT ({{ currency }})</th>
+
                         <th>REMARKS</th>
+
                     </tr>
 
                 </thead>
@@ -763,53 +947,69 @@
                     <tr>
 
                         <td>
+
                             {{ forloop.counter }}
+
                         </td>
 
                         <td>
 
                             {% if item.image %}
 
-                            <img
-                                src="{{ item.image.url }}"
-                                class="product-image"
-                                alt="Product"
-                            >
+                                <img
+                                    src="{{ item.image.url }}"
+                                    class="product-image"
+                                    alt="Product"
+                                >
 
                             {% else %}
 
-                            <span class="no-image">-</span>
+                                <span class="no-image">-</span>
 
                             {% endif %}
 
                         </td>
 
                         <td class="product-name">
+
                             {{ item.product_name|default:"-" }}
+
                         </td>
 
                         <td>
+
                             {{ item.color|default:"-" }}
+
                         </td>
 
                         <td>
+
                             {{ item.size|default:"-" }}
+
                         </td>
 
                         <td class="quantity">
+
                             {{ item.display_quantity }}
+
                         </td>
 
                         <td class="unit-price">
+
                             {{ currency_symbol }}{{ item.display_unit_price|floatformat:"2g" }}
+
                         </td>
 
                         <td class="amount">
+
                             {{ currency_symbol }}{{ item.display_total_price|floatformat:"2g" }}
+
                         </td>
 
                         <td class="remarks">
+
                             {{ item.note|default:"-"|linebreaksbr }}
+
                         </td>
 
                     </tr>
@@ -818,8 +1018,7 @@
 
                     <tr>
 
-                        <td colspan="9"
-                            style="padding: 20px;">
+                        <td colspan="9" style="padding: 20px;">
 
                             No products added to this purchase order.
 
@@ -841,17 +1040,23 @@
                         </td>
 
                         <td colspan="2">
+
                             {{ total_items }} ITEMS
+
                         </td>
 
                         <td>
+
                             {{ total_quantity }}
+
                         </td>
 
                         <td>-</td>
 
                         <td>
+
                             {{ currency_symbol }}{{ grand_total|floatformat:"2g" }}
+
                         </td>
 
                         <td></td>
@@ -871,6 +1076,7 @@
                 <span>
 
                     GRAND TOTAL AMOUNT:
+
                     &nbsp; {{ total_quantity }} PCS
 
                 </span>
@@ -878,6 +1084,7 @@
                 <span class="grand-total-value">
 
                     {{ currency }}
+
                     {{ currency_symbol }}{{ grand_total|floatformat:"2g" }}
 
                 </span>
@@ -893,7 +1100,9 @@
                 <div class="terms-title">
 
                     TERMS &amp; QUALITY NOTES
+
                     &nbsp; - &nbsp;
+
                     PLEASE READ BEFORE PRODUCTION
 
                 </div>
@@ -921,15 +1130,19 @@
             <div class="approval-bar">
 
                 APPROVAL
+
                 &nbsp; - &nbsp;
+
                 {{ order.buyer.name|default:"BUYER"|upper }}
+
                 &nbsp; - &nbsp;
+
                 3-PERSON AUTHORISATION
 
             </div>
 
             <!-- =====================================
-                 PREPARED BY / ORDERED BY
+                 PREPARED BY AND ORDERED BY
             ====================================== -->
 
             <div class="approval-grid-two">
@@ -939,7 +1152,9 @@
                 <div class="signature-box">
 
                     <div class="signature-title">
+
                         1. PREPARED BY
+
                     </div>
 
                     <div class="signature-line">
@@ -947,9 +1162,13 @@
                         Name:
 
                         {% if order.prepared_by %}
+
                             {{ order.prepared_by.name }}
+
                         {% else %}
+
                             <span class="blank-line"></span>
+
                         {% endif %}
 
                     </div>
@@ -979,9 +1198,13 @@
                         Date:
 
                         {% if order.prepared_at %}
+
                             {{ order.prepared_at|date:"d-m-Y" }}
+
                         {% else %}
+
                             <span class="blank-line"></span>
+
                         {% endif %}
 
                     </div>
@@ -1001,7 +1224,9 @@
                 <div class="signature-box">
 
                     <div class="signature-title">
+
                         2. ORDERED BY
+
                     </div>
 
                     <div class="signature-line">
@@ -1009,9 +1234,13 @@
                         Name:
 
                         {% if order.ordered_by %}
+
                             {{ order.ordered_by.name }}
+
                         {% else %}
+
                             <span class="blank-line"></span>
+
                         {% endif %}
 
                     </div>
@@ -1041,9 +1270,13 @@
                         Date:
 
                         {% if order.ordered_at %}
+
                             {{ order.ordered_at|date:"d-m-Y" }}
+
                         {% else %}
+
                             <span class="blank-line"></span>
+
                         {% endif %}
 
                     </div>
@@ -1061,15 +1294,19 @@
             </div>
 
             <!-- =====================================
-                 THREE CORE MEMBERS
+                 THREE CORE MEMBER APPROVALS
             ====================================== -->
 
             <div class="core-heading">
 
                 3. APPROVED BY
+
                 &nbsp; - &nbsp;
+
                 3 CORE MEMBERS
+
                 &nbsp; - &nbsp;
+
                 (ALL 3 MUST SIGN)
 
             </div>
@@ -1081,7 +1318,9 @@
                 <div class="signature-box">
 
                     <div class="core-member-title">
+
                         {{ approval.title }}
+
                     </div>
 
                     <div class="signature-line">
@@ -1089,9 +1328,13 @@
                         Name:
 
                         {% if approval.user %}
+
                             {{ approval.user.name }}
+
                         {% else %}
+
                             <span class="blank-line"></span>
+
                         {% endif %}
 
                     </div>
@@ -1121,15 +1364,21 @@
                         Date:
 
                         {% if approval.date %}
+
                             {{ approval.date|date:"d-m-Y" }}
+
                         {% else %}
+
                             <span class="blank-line"></span>
+
                         {% endif %}
 
                     </div>
 
                     <div class="signature-status">
+
                         Company Stamp
+
                     </div>
 
                 </div>
@@ -1138,58 +1387,72 @@
 
             </div>
 
-            <!-- APPROVAL COMPLETION -->
-
-            <div class="approval-note">
-
-                {% if all_approved %}
-
-                    All three core-member signature records are complete.
-
-                {% else %}
-
-                    Awaiting completion of all three core-member approvals.
-
-                {% endif %}
-
-            </div>
-
             <!-- =====================================
-                 SUPPLIER ACCEPTANCE
+                 DOCUMENT END
+
+                 Approval note, supplier acceptance
+                 and footer remain together.
             ====================================== -->
 
-            <div class="supplier-acceptance">
+            <div class="document-end">
 
-                Accepted by Supplier / Factory:
-                Name / Sign / Date / Company Stamp:
+                <!-- APPROVAL COMPLETION -->
 
-                <span class="acceptance-line"></span>
+                <div class="approval-note">
+
+                    {% if all_approved %}
+
+                        All three core-member signature records are complete.
+
+                    {% else %}
+
+                        Awaiting completion of all three core-member approvals.
+
+                    {% endif %}
+
+                </div>
+
+                <!-- SUPPLIER ACCEPTANCE -->
+
+                <div class="supplier-acceptance">
+
+                    Accepted by Supplier / Factory:
+
+                    Name / Sign / Date / Company Stamp:
+
+                    <span class="acceptance-line"></span>
+
+                </div>
+
+                <!-- FOOTER -->
+
+                <footer class="footer">
+
+                    <div class="footer-left">
+
+                        {{ order.buyer.name|default:"BUYER"|upper }}
+
+                        &nbsp; - &nbsp;
+
+                        PO: {{ order.invoice }}
+
+                        &nbsp; - &nbsp;
+
+                        {{ order.date|date:"d-m-Y" }}
+
+                    </div>
+
+                    <div class="footer-right">
+
+                        INTERNATIONAL PURCHASE ORDER
+
+                    </div>
+
+                </footer>
 
             </div>
 
         </main>
-
-        <!-- =====================================
-             FOOTER
-        ====================================== -->
-
-        <footer class="footer">
-
-            <span>
-
-                {{ order.buyer.name|default:"BUYER"|upper }}
-                &nbsp; - &nbsp;
-                PO: {{ order.invoice }}
-                &nbsp; - &nbsp;
-                {{ order.date|date:"d-m-Y" }}
-
-            </span>
-
-            <span>
-                INTERNATIONAL PURCHASE ORDER
-            </span>
-
-        </footer>
 
     </div>
 
@@ -1202,6 +1465,7 @@
 <div class="action-bar no-print">
 
     <button
+        type="button"
         class="action-button"
         id="downloadBtn"
         onclick="downloadPurchaseOrder()">
@@ -1211,8 +1475,10 @@
     </button>
 
     <button
+        type="button"
         class="action-button"
-        onclick="window.print()">
+        id="printBtn"
+        onclick="printPurchaseOrder()">
 
         Print Purchase Order
 
@@ -1222,27 +1488,118 @@
 
 <script>
 
+    const PDF_MARGIN = 5;
+
+    const A4_WIDTH = 210;
+
+    const A4_HEIGHT = 297;
+
+    const PRINTABLE_WIDTH = A4_WIDTH - (PDF_MARGIN * 2);
+
+    const PRINTABLE_HEIGHT = A4_HEIGHT - (PDF_MARGIN * 2);
+
+    /* =====================================
+       WAIT FOR ALL IMAGES
+    ====================================== */
+
+    async function waitForImages(element) {
+
+        const images = Array.from(
+            element.querySelectorAll("img")
+        );
+
+        await Promise.all(
+
+            images.map(async image => {
+
+                try {
+
+                    if (typeof image.decode === "function") {
+
+                        await image.decode();
+
+                    } else if (!image.complete) {
+
+                        await new Promise(resolve => {
+
+                            image.addEventListener(
+                                "load",
+                                resolve,
+                                { once: true }
+                            );
+
+                            image.addEventListener(
+                                "error",
+                                resolve,
+                                { once: true }
+                            );
+
+                        });
+
+                    }
+
+                } catch (error) {
+
+                    console.warn(
+                        "Unable to load image:",
+                        image.src
+                    );
+
+                }
+
+            })
+
+        );
+
+    }
+
+    /* =====================================
+       WAIT FOR BROWSER LAYOUT
+    ====================================== */
+
+    function waitForLayout() {
+
+        return new Promise(resolve => {
+
+            requestAnimationFrame(() => {
+
+                requestAnimationFrame(resolve);
+
+            });
+
+        });
+
+    }
+
+    /* =====================================
+       DOWNLOAD PURCHASE ORDER
+    ====================================== */
+
     async function downloadPurchaseOrder() {
 
-        const button = document.getElementById("downloadBtn");
+        const button = document.getElementById(
+            "downloadBtn"
+        );
 
-        const element = document.getElementById("purchase-order");
+        const printButton = document.getElementById(
+            "printBtn"
+        );
+
+        const element = document.getElementById(
+            "purchase-order"
+        );
 
         const invoiceNumber = "{{ order.invoice|escapejs }}";
 
         const originalText = button.innerText;
 
-        const originalWidth = element.style.width;
-
-        const originalMinWidth = element.style.minWidth;
-
-        const originalMinHeight = element.style.minHeight;
-
-        const originalShadow = element.style.boxShadow;
-
-        const originalMargin = element.style.margin;
+        const originalStyle = element.getAttribute(
+            "style"
+        );
 
         button.disabled = true;
+
+        printButton.disabled = true;
 
         button.innerText = "Generating PDF...";
 
@@ -1250,64 +1607,163 @@
 
             if (typeof html2pdf === "undefined") {
 
-                throw new Error("PDF library failed to load.");
+                throw new Error(
+                    "PDF library failed to load."
+                );
 
             }
 
-            // Wait for product and signature images.
+            /* Wait for fonts and images */
 
-            const images = Array.from(
-                element.querySelectorAll("img")
+            if (document.fonts && document.fonts.ready) {
+
+                await document.fonts.ready;
+
+            }
+
+            await waitForImages(element);
+
+            /* Set correct A4 printable width */
+
+            element.style.setProperty(
+                "width",
+                PRINTABLE_WIDTH + "mm",
+                "important"
             );
 
-            await Promise.all(
+            element.style.setProperty(
+                "min-width",
+                "0",
+                "important"
+            );
 
-                images.map(image =>
+            element.style.setProperty(
+                "min-height",
+                "0",
+                "important"
+            );
 
-                    image.decode().catch(() => {})
+            element.style.setProperty(
+                "height",
+                "auto",
+                "important"
+            );
 
-                )
+            element.style.setProperty(
+                "box-shadow",
+                "none",
+                "important"
+            );
+
+            element.style.setProperty(
+                "margin",
+                "0",
+                "important"
+            );
+
+            await waitForLayout();
+
+            /* Calculate actual document dimensions */
+
+            const documentWidth = element.offsetWidth;
+
+            const documentHeight = element.scrollHeight;
+
+            const documentHeightMM = (
+
+                documentHeight / documentWidth
+
+            ) * PRINTABLE_WIDTH;
+
+            console.log(
+                "Purchase Order Width:",
+                documentWidth
+            );
+
+            console.log(
+                "Purchase Order Height:",
+                documentHeight
+            );
+
+            console.log(
+                "Purchase Order Height (mm):",
+                documentHeightMM
+            );
+
+            console.log(
+                "Available A4 Height (mm):",
+                PRINTABLE_HEIGHT
+            );
+
+            /*
+             * If the document fits on one page, or
+             * exceeds one page by a small amount,
+             * render the entire document proportionally
+             * onto a single A4 page.
+             *
+             * Larger documents use normal pagination.
+             */
+
+            const canFitSinglePage = (
+
+                documentHeightMM <= PRINTABLE_HEIGHT * 1.12
 
             );
 
-            // A4 width minus 6mm margins on each side.
-
-            element.style.width = "198mm";
-
-            element.style.minWidth = "0";
-
-            element.style.minHeight = "0";
-
-            element.style.boxShadow = "none";
-
-            element.style.margin = "0";
+            const filename = `Purchase_Order_${invoiceNumber}.pdf`;
 
             const options = {
 
-                margin: [6, 6, 6, 6],
+                margin: [
+                    PDF_MARGIN,
+                    PDF_MARGIN,
+                    PDF_MARGIN,
+                    PDF_MARGIN
+                ],
 
-                filename: `Purchase_Order_${invoiceNumber}.pdf`,
+                filename: filename,
 
                 image: {
+
                     type: "jpeg",
+
                     quality: 0.98
+
                 },
 
                 html2canvas: {
+
                     scale: 3,
+
                     useCORS: true,
+
                     allowTaint: false,
+
                     backgroundColor: "#ffffff",
+
                     scrollX: 0,
+
                     scrollY: 0,
-                    windowWidth: element.scrollWidth
+
+                    windowWidth: Math.max(
+                        documentWidth,
+                        1000
+                    ),
+
+                    logging: false
+
                 },
 
                 jsPDF: {
+
                     unit: "mm",
+
                     format: "a4",
+
                     orientation: "portrait",
+
                     compress: true
+
                 },
 
                 pagebreak: {
@@ -1315,41 +1771,377 @@
                     mode: ["css", "legacy"],
 
                     avoid: [
+
                         "tr",
+
                         ".party-box",
+
                         ".signature-box",
+
+                        ".approval-grid-two",
+
+                        ".approval-grid-three",
+
                         ".grand-total-bar",
-                        ".supplier-acceptance"
+
+                        ".document-end"
+
                     ]
 
                 }
 
             };
 
-            await html2pdf()
-                .set(options)
-                .from(element)
-                .save();
+            /* =====================================
+               SINGLE PAGE PDF
+
+               Prevents footer-only second page.
+            ====================================== */
+
+            if (canFitSinglePage) {
+
+                console.log(
+                    "Generating single-page A4 PDF"
+                );
+
+                const singlePageOptions = {
+
+                    ...options,
+
+                    pagebreak: {
+
+                        mode: []
+
+                    }
+
+                };
+
+                const worker = html2pdf()
+
+                    .set(singlePageOptions)
+
+                    .from(element)
+
+                    .toCanvas();
+
+                const canvas = await worker.get(
+                    "canvas"
+                );
+
+                const imageData = canvas.toDataURL(
+                    "image/jpeg",
+                    0.98
+                );
+
+                /*
+                 * Get a jsPDF instance through
+                 * the html2pdf bundled library.
+                 */
+
+                const pdfWorker = worker.toPdf();
+
+                const pdf = await pdfWorker.get(
+                    "pdf"
+                );
+
+                /*
+                 * Remove automatically generated pages.
+                 * Keep one A4 page and replace its content.
+                 */
+
+                for (
+                    let page = pdf.getNumberOfPages();
+                    page >= 1;
+                    page--
+                ) {
+
+                    pdf.deletePage(page);
+
+                }
+
+                pdf.addPage("a4", "portrait");
+
+                /*
+                 * Maintain original aspect ratio.
+                 * Do not stretch the purchase order.
+                 */
+
+                const scale = Math.min(
+
+                    PRINTABLE_WIDTH / canvas.width,
+
+                    (PRINTABLE_HEIGHT - 0.5) / canvas.height
+
+                );
+
+                const imageWidth = canvas.width * scale;
+
+                const imageHeight = canvas.height * scale;
+
+                const xPosition = (
+
+                    A4_WIDTH - imageWidth
+
+                ) / 2;
+
+                const yPosition = PDF_MARGIN;
+
+                pdf.addImage(
+
+                    imageData,
+
+                    "JPEG",
+
+                    xPosition,
+
+                    yPosition,
+
+                    imageWidth,
+
+                    imageHeight,
+
+                    undefined,
+
+                    "FAST"
+
+                );
+
+                pdf.save(filename);
+
+            } else {
+
+                /* =====================================
+                   MULTI-PAGE PDF
+
+                   Used for large purchase orders.
+                ====================================== */
+
+                console.log(
+                    "Generating multi-page A4 PDF"
+                );
+
+                await html2pdf()
+
+                    .set(options)
+
+                    .from(element)
+
+                    .save();
+
+            }
+
+            console.log(
+                "Purchase order downloaded successfully"
+            );
 
         } catch (error) {
 
-            console.error("Purchase order PDF error:", error);
+            console.error(
+                "Purchase order PDF error:",
+                error
+            );
 
             alert(
-                "Unable to generate PDF. Please try again or use Print Purchase Order."
+
+                "Unable to generate PDF. " +
+
+                "Please try again or use Print Purchase Order."
+
             );
 
         } finally {
 
-            element.style.width = originalWidth;
+            /* Restore original page styles */
 
-            element.style.minWidth = originalMinWidth;
+            if (originalStyle === null) {
 
-            element.style.minHeight = originalMinHeight;
+                element.removeAttribute("style");
 
-            element.style.boxShadow = originalShadow;
+            } else {
 
-            element.style.margin = originalMargin;
+                element.setAttribute(
+                    "style",
+                    originalStyle
+                );
+
+            }
+
+            button.disabled = false;
+
+            printButton.disabled = false;
+
+            button.innerText = originalText;
+
+        }
+
+    }
+
+    /* =====================================
+       PRINT PURCHASE ORDER
+    ====================================== */
+
+    async function printPurchaseOrder() {
+
+        const element = document.getElementById(
+            "purchase-order"
+        );
+
+        const button = document.getElementById(
+            "printBtn"
+        );
+
+        const originalText = button.innerText;
+
+        const originalStyle = element.getAttribute(
+            "style"
+        );
+
+        let printStyle = null;
+
+        button.disabled = true;
+
+        button.innerText = "Preparing Print...";
+
+        try {
+
+            if (document.fonts && document.fonts.ready) {
+
+                await document.fonts.ready;
+
+            }
+
+            await waitForImages(element);
+
+            /*
+             * Measure at actual printable A4 width.
+             */
+
+            element.style.setProperty(
+                "width",
+                PRINTABLE_WIDTH + "mm",
+                "important"
+            );
+
+            element.style.setProperty(
+                "min-width",
+                "0",
+                "important"
+            );
+
+            element.style.setProperty(
+                "min-height",
+                "0",
+                "important"
+            );
+
+            await waitForLayout();
+
+            const documentWidth = element.offsetWidth;
+
+            const documentHeight = element.scrollHeight;
+
+            const documentHeightMM = (
+
+                documentHeight / documentWidth
+
+            ) * PRINTABLE_WIDTH;
+
+            console.log(
+                "Print document height:",
+                documentHeightMM
+            );
+
+            /*
+             * Apply small print scaling only when
+             * the document slightly exceeds A4 height.
+             */
+
+            if (
+
+                documentHeightMM > PRINTABLE_HEIGHT - 2 &&
+
+                documentHeightMM <= PRINTABLE_HEIGHT * 1.12
+
+            ) {
+
+                const printScale = Math.min(
+
+                    1,
+
+                    (PRINTABLE_HEIGHT - 2) / documentHeightMM
+
+                );
+
+                printStyle = document.createElement(
+                    "style"
+                );
+
+                printStyle.id = "dynamic-print-style";
+
+                printStyle.textContent = `
+
+                    @media print {
+
+                        #purchase-order {
+
+                            width: ${PRINTABLE_WIDTH}mm !important;
+
+                            zoom: ${printScale};
+
+                            margin-left: auto !important;
+
+                            margin-right: auto !important;
+
+                        }
+
+                    }
+
+                `;
+
+                document.head.appendChild(printStyle);
+
+                console.log(
+                    "Print scale:",
+                    printScale
+                );
+
+            }
+
+            await waitForLayout();
+
+            window.print();
+
+        } catch (error) {
+
+            console.error(
+                "Purchase order print error:",
+                error
+            );
+
+            alert(
+                "Unable to prepare purchase order for printing."
+            );
+
+        } finally {
+
+            if (printStyle) {
+
+                printStyle.remove();
+
+            }
+
+            if (originalStyle === null) {
+
+                element.removeAttribute("style");
+
+            } else {
+
+                element.setAttribute(
+                    "style",
+                    originalStyle
+                );
+
+            }
 
             button.disabled = false;
 
