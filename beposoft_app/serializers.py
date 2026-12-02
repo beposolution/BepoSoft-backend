@@ -5313,6 +5313,7 @@ class InternationalPurchaseSerializer(serializers.ModelSerializer):
     can_confirm = serializers.SerializerMethodField()
     can_approve = serializers.SerializerMethodField()
     is_approved_by_me = serializers.SerializerMethodField()
+    can_reject = serializers.SerializerMethodField()
 
     class Meta:
         model = InternationalPurchase
@@ -5362,6 +5363,7 @@ class InternationalPurchaseSerializer(serializers.ModelSerializer):
             "approval_progress",
             "can_confirm",
             "can_approve",
+            "can_reject",
             "is_approved_by_me",
 
             "items",
@@ -5532,6 +5534,25 @@ class InternationalPurchaseSerializer(serializers.ModelSerializer):
             return False
 
         return True
+
+
+    def get_can_reject(self, obj):
+
+        user = self.context.get("auth_user")
+
+        if not user:
+            return False
+
+        if user.approval_status != "approved":
+            return False
+
+        if obj.status == "pending":
+            return True
+
+        if obj.status == "confirmed":
+            return bool(obj.ordered_by_id)
+
+        return False
 
 
 
