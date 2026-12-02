@@ -43044,6 +43044,15 @@ class InternationalPurchaseConfirmView(BaseTokenView):
             if error_response:
                 return error_response
 
+            action = request.data.get("status", "confirmed")
+
+            if action not in ["confirmed", "rejected"]:
+
+                return Response({
+                    "status": "error",
+                    "message": "Status must be confirmed or rejected"
+                }, status=status.HTTP_400_BAD_REQUEST)
+
             with transaction.atomic():
 
                 purchase = (
@@ -43060,7 +43069,7 @@ class InternationalPurchaseConfirmView(BaseTokenView):
                         "message": "International purchase not found"
                     }, status=status.HTTP_404_NOT_FOUND)
 
-                # Only pending purchases can be confirmed
+                # Only pending purchases can be processed
                 if purchase.status != "pending":
 
                     return Response({
@@ -43070,41 +43079,54 @@ class InternationalPurchaseConfirmView(BaseTokenView):
                         )
                     }, status=status.HTTP_400_BAD_REQUEST)
 
-                if purchase.ordered_by_id:
+                # Reject pending purchase
+                if action == "rejected":
 
-                    return Response({
-                        "status": "error",
-                        "message": "Purchase has already been confirmed"
-                    }, status=status.HTTP_400_BAD_REQUEST)
+                    purchase.status = "rejected"
 
-                # Check staff signature
-                if not user.signatur_up:
+                    purchase.save(
+                        update_fields=[
+                            "status",
+                            "updated_at",
+                        ]
+                    )
 
-                    return Response({
-                        "status": "error",
-                        "message": "Please upload your signature before confirming"
-                    }, status=status.HTTP_400_BAD_REQUEST)
+                # Confirm pending purchase
+                else:
 
-                # Assign ordered by details
-                purchase.ordered_by = user
-                purchase.ordered_at = timezone.now()
+                    if purchase.ordered_by_id:
 
-                purchase.ordered_signature = (
-                    user.signatur_up.name
-                )
+                        return Response({
+                            "status": "error",
+                            "message": "Purchase has already been confirmed"
+                        }, status=status.HTTP_400_BAD_REQUEST)
 
-                # Change status
-                purchase.status = "confirmed"
+                    # Check staff signature
+                    if not user.signatur_up:
 
-                purchase.save(
-                    update_fields=[
-                        "ordered_by",
-                        "ordered_at",
-                        "ordered_signature",
-                        "status",
-                        "updated_at",
-                    ]
-                )
+                        return Response({
+                            "status": "error",
+                            "message": "Please upload your signature before confirming"
+                        }, status=status.HTTP_400_BAD_REQUEST)
+
+                    purchase.ordered_by = user
+                    purchase.ordered_at = timezone.now()
+
+                    purchase.ordered_signature = (
+                        user.signatur_up.name
+                    )
+
+                    purchase.status = "confirmed"
+
+                    purchase.save(
+                        update_fields=[
+                            "ordered_by",
+                            "ordered_at",
+                            "ordered_signature",
+                            "status",
+                            "updated_at",
+                        ]
+                    )
 
                 serializer = InternationalPurchaseSerializer(
                     purchase,
@@ -43116,21 +43138,23 @@ class InternationalPurchaseConfirmView(BaseTokenView):
 
                 return Response({
                     "status": "success",
-                    "message": "International purchase confirmed successfully",
+                    "message": (
+                        f"International purchase {action} successfully"
+                    ),
+                    "purchase_status": purchase.status,
                     "data": serializer.data
                 }, status=status.HTTP_200_OK)
 
         except Exception:
 
             logger.exception(
-                "Error confirming international purchase"
+                "Error updating international purchase confirmation"
             )
 
             return Response({
                 "status": "error",
-                "message": "An error occurred while confirming international purchase"
+                "message": "An error occurred while updating international purchase"
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-
 
 
 class InternationalPurchaseApprovalView(BaseTokenView):
@@ -43146,9 +43170,17 @@ class InternationalPurchaseApprovalView(BaseTokenView):
             if error_response:
                 return error_response
 
+            action = request.data.get("status", "approved")
+
+            if action not in ["approved", "rejected"]:
+
+                return Response({
+                    "status": "error",
+                    "message": "Status must be approved or rejected"
+                }, status=status.HTTP_400_BAD_REQUEST)
+
             with transaction.atomic():
 
-                # Lock purchase during approval
                 purchase = (
                     InternationalPurchase.objects
                     .select_for_update()
@@ -43163,13 +43195,14 @@ class InternationalPurchaseApprovalView(BaseTokenView):
                         "message": "International purchase not found"
                     }, status=status.HTTP_404_NOT_FOUND)
 
-                # Purchase must be confirmed first
+                # Only confirmed purchases can be processed
                 if purchase.status != "confirmed":
 
                     return Response({
                         "status": "error",
                         "message": (
-                            "Only confirmed purchases can be approved"
+                            "Only confirmed purchases can be "
+                            "approved or rejected"
                         )
                     }, status=status.HTTP_400_BAD_REQUEST)
 
@@ -43179,6 +43212,41 @@ class InternationalPurchaseApprovalView(BaseTokenView):
                         "status": "error",
                         "message": "Purchase confirmation is required"
                     }, status=status.HTTP_400_BAD_REQUEST)
+
+                # Reject confirmed purchase
+                if action == "rejected":
+
+                    purchase.status = "rejected"
+
+                    purchase.save(
+                        update_fields=[
+                            "status",
+                            "updated_at",
+                        ]
+                    )
+
+                    serializer = InternationalPurchaseSerializer(
+                        purchase,
+                        context={
+                            "request": request,
+                            "auth_user": user
+                        }
+                    )
+
+                    approval_count = sum([
+                        bool(purchase.approved_by_1_id),
+                        bool(purchase.approved_by_2_id),
+                        bool(purchase.approved_by_3_id),
+                    ])
+
+                    return Response({
+                        "status": "success",
+                        "message": "International purchase rejected successfully",
+                        "approval_count": approval_count,
+                        "required_approvals": 3,
+                        "purchase_status": purchase.status,
+                        "data": serializer.data
+                    }, status=status.HTTP_200_OK)
 
                 # Existing approved staff
                 approved_users = [
@@ -43255,7 +43323,7 @@ class InternationalPurchaseApprovalView(BaseTokenView):
                     bool(purchase.approved_by_3_id),
                 ])
 
-                # Change status only after 3 approvals
+                # Change status only after three approvals
                 if approval_count == 3:
 
                     purchase.status = "approved"
@@ -43306,14 +43374,13 @@ class InternationalPurchaseApprovalView(BaseTokenView):
         except Exception:
 
             logger.exception(
-                "Error approving international purchase"
+                "Error updating international purchase approval"
             )
 
             return Response({
                 "status": "error",
-                "message": "An error occurred while approving international purchase"
+                "message": "An error occurred while updating international purchase approval"
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-
 
 
 import json
