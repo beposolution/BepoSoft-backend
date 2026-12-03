@@ -2374,6 +2374,7 @@ class LocalPurchaseOrderItem(models.Model):
     product = models.CharField(max_length=500, null=True, blank=True)
     product_description = models.CharField(max_length=500, null=True, blank=True)
     quantity = models.PositiveIntegerField(null=True, blank=True)
+    rate = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
     amount = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
 
 
