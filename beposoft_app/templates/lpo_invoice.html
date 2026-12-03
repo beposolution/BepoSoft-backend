@@ -363,15 +363,19 @@
                         Sl No
                     </th>
 
-                    <th style="width: 45%;">
+                    <th style="width: 37%;">
                         Product Description
                     </th>
 
-                    <th style="width: 17%;">
+                    <th style="width: 15%;">
                         Quantity
                     </th>
 
-                    <th style="width: 30%;">
+                    <th style="width: 20%;">
+                        Rate
+                    </th>
+
+                    <th style="width: 20%;">
                         Amount
                     </th>
                 </tr>
@@ -410,6 +414,20 @@
 
                         </td>
 
+                        <!-- RATE -->
+
+                        <td class="amount-cell">
+
+                            {% if item.rate is not None %}
+                                ₹ {{ item.rate|floatformat:2 }}
+                            {% else %}
+                                --
+                            {% endif %}
+
+                        </td>
+
+                        <!-- AMOUNT -->
+
                         <td class="amount-cell">
 
                             {% if item.amount is not None %}
@@ -425,7 +443,7 @@
                 {% empty %}
 
                     <tr>
-                        <td colspan="4">
+                        <td colspan="5">
                             No purchase items available
                         </td>
                     </tr>
@@ -448,6 +466,10 @@
                             --
                         {% endif %}
                     </td>
+
+                    <!-- EMPTY RATE COLUMN -->
+
+                    <td></td>
 
                     <td class="amount-cell">
                         {% if lpo.total_amount is not None %}
