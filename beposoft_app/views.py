@@ -43719,8 +43719,6 @@ class InternationalPurchaseDetailView(BaseTokenView):
 def GenerateInternationalPurchaseOrder(request, invoice_number):
     try:
 
-        print(f"Generating International Purchase Order: {invoice_number}")
-
         order = get_object_or_404(
             InternationalPurchase.objects.select_related(
                 "buyer",
@@ -43802,13 +43800,6 @@ def GenerateInternationalPurchaseOrder(request, invoice_number):
             "currency_symbol": "$",
         }
 
-        print("International Purchase Order Details")
-        print(f"Invoice Number: {order.invoice}")
-        print(f"Total Items: {len(items)}")
-        print(f"Total Quantity: {total_quantity}")
-        print(f"Grand Total: {grand_total}")
-        print(f"All Approved: {all_approved}")
-
         return render(
             request,
             "international_purchase_order.html",
@@ -43816,8 +43807,6 @@ def GenerateInternationalPurchaseOrder(request, invoice_number):
         )
 
     except Http404:
-
-        print(f"Purchase order not found: {invoice_number}")
 
         return JsonResponse(
             {
@@ -43828,18 +43817,7 @@ def GenerateInternationalPurchaseOrder(request, invoice_number):
             status=404
         )
 
-    except Exception as e:
-
-        print("Error generating International Purchase Order")
-        print(f"Invoice Number: {invoice_number}")
-        print(f"Error: {str(e)}")
-
-        traceback.print_exc()
-
-        logger.exception(
-            "Error generating international purchase order: %s",
-            invoice_number
-        )
+    except Exception:
 
         return JsonResponse(
             {
