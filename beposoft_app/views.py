@@ -43827,3 +43827,1163 @@ def GenerateInternationalPurchaseOrder(request, invoice_number):
             },
             status=500
         )
+
+
+
+class RackWiseProductOrderReportView(BaseTokenView):
+
+    EXCLUDED_STATUSES = [
+        "Invoice Rejected",
+        "Shipped",
+    ]
+
+    DEFAULT_PAGE_SIZE = 50
+    MAX_PAGE_SIZE = 500
+
+    @staticmethod
+    def to_integer(value, default=0):
+        try:
+            return int(value)
+        except (TypeError, ValueError, OverflowError):
+            return default
+
+    @staticmethod
+    def to_text(value):
+        return str(value or "").strip()
+
+    @staticmethod
+    def get_rack_entries(value):
+        if not isinstance(value, list):
+            return []
+
+        return [
+            entry for entry in value
+            if isinstance(entry, dict)
+        ]
+
+    @staticmethod
+    def get_image_url(request, image):
+        if not image:
+            return None
+
+        try:
+            return request.build_absolute_uri(image.url)
+        except (ValueError, AttributeError):
+            return None
+
+    @staticmethod
+    def get_order_date(value):
+        if not value:
+            return None
+
+        try:
+            return date.fromisoformat(str(value).strip()[:10])
+        except (TypeError, ValueError):
+            return None
+
+    def invalid_response(self, message):
+        return Response(
+            {
+                "status": "error",
+                "message": message,
+            },
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    def get(self, request):
+
+        try:
+            # =====================================================
+            # 1. AUTHENTICATION
+            # =====================================================
+
+            user, error_response = self.get_user_from_token(
+                request
+            )
+
+            if error_response:
+                return error_response
+
+            # =====================================================
+            # 2. GET FILTER PARAMETERS
+            # =====================================================
+
+            warehouse_id = request.GET.get(
+                "warehouse_id", ""
+            ).strip()
+
+            rack_id = request.GET.get(
+                "rack_id", ""
+            ).strip()
+
+            rack_name = request.GET.get(
+                "rack_name", ""
+            ).strip()
+
+            column_name = request.GET.get(
+                "column_name", ""
+            ).strip()
+
+            start_date = request.GET.get(
+                "start_date", ""
+            ).strip()
+
+            end_date = request.GET.get(
+                "end_date", ""
+            ).strip()
+
+            search = request.GET.get(
+                "search", ""
+            ).strip()
+
+            product_id = request.GET.get(
+                "product_id", ""
+            ).strip()
+
+            size = request.GET.get(
+                "size", ""
+            ).strip()
+
+            color = request.GET.get(
+                "color", ""
+            ).strip()
+
+            # =====================================================
+            # 3. VALIDATE FILTERS
+            # =====================================================
+
+            numeric_filters = {
+                "warehouse_id": warehouse_id,
+                "rack_id": rack_id,
+                "product_id": product_id,
+            }
+
+            for field, value in numeric_filters.items():
+
+                if value:
+                    try:
+                        if int(value) <= 0:
+                            raise ValueError()
+
+                    except (TypeError, ValueError):
+                        return self.invalid_response(
+                            f"Invalid {field}."
+                        )
+
+            parsed_start_date = None
+            parsed_end_date = None
+
+            try:
+                if start_date:
+                    parsed_start_date = parse_date(start_date)
+
+                    if parsed_start_date is None:
+                        raise ValueError()
+
+            except (TypeError, ValueError):
+                return self.invalid_response(
+                    "Invalid start_date. Use YYYY-MM-DD."
+                )
+
+            try:
+                if end_date:
+                    parsed_end_date = parse_date(end_date)
+
+                    if parsed_end_date is None:
+                        raise ValueError()
+
+            except (TypeError, ValueError):
+                return self.invalid_response(
+                    "Invalid end_date. Use YYYY-MM-DD."
+                )
+
+            if (
+                parsed_start_date
+                and parsed_end_date
+                and parsed_start_date > parsed_end_date
+            ):
+                return self.invalid_response(
+                    "start_date cannot be greater than end_date."
+                )
+
+            # =====================================================
+            # 4. PAGINATION PARAMETERS
+            # =====================================================
+
+            page = max(
+                1,
+                self.to_integer(request.GET.get("page"), 1)
+            )
+
+            page_size = max(
+                1,
+                min(
+                    self.to_integer(
+                        request.GET.get("page_size"),
+                        self.DEFAULT_PAGE_SIZE,
+                    ),
+                    self.MAX_PAGE_SIZE,
+                ),
+            )
+
+            # =====================================================
+            # 5. LOAD WAREHOUSE AND RACK MASTER DATA
+            # =====================================================
+
+            warehouse_map = {
+                warehouse.id: warehouse.name
+                for warehouse in WareHouse.objects.all().only(
+                    "id",
+                    "name",
+                )
+            }
+
+            rack_map = {
+                rack.id: {
+                    "rack_id": rack.id,
+                    "rack_name": rack.rack_name,
+                    "warehouse_id": rack.warehouse_id,
+                    "warehouse_name": (
+                        rack.warehouse.name
+                        if rack.warehouse else None
+                    ),
+                    "column_names": rack.column_names or [],
+                }
+                for rack in RackDetailsModel.objects.select_related(
+                    "warehouse"
+                ).all()
+            }
+
+            if warehouse_id:
+                warehouse_id = int(warehouse_id)
+
+                if warehouse_id not in warehouse_map:
+                    return self.invalid_response(
+                        "Warehouse not found."
+                    )
+            else:
+                warehouse_id = None
+
+            if rack_id:
+                rack_id = int(rack_id)
+            else:
+                rack_id = None
+
+            if product_id:
+                product_id = int(product_id)
+            else:
+                product_id = None
+
+            # =====================================================
+            # 6. LOAD PRODUCT DATA
+            # =====================================================
+
+            products = Products.objects.select_related(
+                "warehouse",
+                "product_category",
+                "main_category",
+            ).prefetch_related(
+                "family"
+            ).all()
+
+            if product_id:
+                products = products.filter(id=product_id)
+
+            if search:
+                products = products.filter(
+                    Q(name__icontains=search)
+                    | Q(hsn_code__icontains=search)
+                    | Q(variantID__icontains=search)
+                    | Q(groupID__icontains=search)
+                )
+
+            if size:
+                products = products.filter(
+                    size__iexact=size
+                )
+
+            if color:
+                products = products.filter(
+                    color__iexact=color
+                )
+
+            products = products.order_by("name", "id")
+
+            # Do not filter using product.warehouse alone.
+            # Rack master warehouse is used for rack allocation.
+
+            product_data_map = {}
+
+            # =====================================================
+            # 7. PRODUCT RESPONSE DATA
+            # =====================================================
+
+            def get_product_data(product):
+
+                if product.id in product_data_map:
+                    return product_data_map[product.id]
+
+                product_data = {
+                    "product_id": product.id,
+                    "product_name": product.name,
+                    "image": self.get_image_url(
+                        request,
+                        product.image,
+                    ),
+                    "hsn_code": product.hsn_code,
+                    "product_type": product.type,
+                    "purchase_type": product.purchase_type,
+                    "approval_status": product.approval_status,
+                    "size": product.size,
+                    "color": product.color,
+                    "unit": product.unit,
+                    "groupID": product.groupID,
+                    "variantID": product.variantID,
+
+                    "product_category_id": (
+                        product.product_category_id
+                    ),
+                    "product_category_name": (
+                        product.product_category.category_name
+                        if product.product_category
+                        else None
+                    ),
+
+                    "main_category_id": product.main_category_id,
+                    "main_category_name": (
+                        product.main_category.name
+                        if product.main_category
+                        else None
+                    ),
+
+                    "family": [
+                        {
+                            "id": family.id,
+                            "name": family.name,
+                        }
+                        for family in product.family.all()
+                    ],
+
+                    "purchase_rate": product.purchase_rate,
+                    "selling_price": product.selling_price,
+                    "retail_price": product.retail_price,
+                    "landing_cost": product.landing_cost,
+                    "final_price": product.final_price,
+                    "tax": product.tax,
+                    "product_date": (
+                        product.date.isoformat()
+                        if product.date else None
+                    ),
+                }
+
+                product_data_map[product.id] = product_data
+
+                return product_data
+
+            # =====================================================
+            # 8. NORMALIZE RACK INFORMATION
+            # =====================================================
+
+            def get_rack_info(entry, fallback_warehouse_id=None):
+
+                current_rack_id = self.to_integer(
+                    entry.get("rack_id")
+                )
+
+                master = rack_map.get(current_rack_id, {})
+
+                current_rack_name = self.to_text(
+                    master.get("rack_name")
+                    or entry.get("rack_name")
+                )
+
+                current_column = self.to_text(
+                    entry.get("column_name")
+                )
+
+                current_warehouse_id = (
+                    master.get("warehouse_id")
+                    or fallback_warehouse_id
+                )
+
+                current_warehouse_name = warehouse_map.get(
+                    current_warehouse_id
+                )
+
+                # Avoid assigning items without rack identity.
+                if not current_rack_id and not current_rack_name:
+                    return None
+
+                return {
+                    "warehouse_id": current_warehouse_id,
+                    "warehouse_name": current_warehouse_name,
+                    "rack_id": current_rack_id or None,
+                    "rack_name": current_rack_name,
+                    "column_name": current_column,
+                }
+
+            # =====================================================
+            # 9. APPLY RACK FILTERS
+            # =====================================================
+
+            def matches_rack_filters(info):
+
+                if not info:
+                    return False
+
+                if (
+                    warehouse_id
+                    and info["warehouse_id"] != warehouse_id
+                ):
+                    return False
+
+                if (
+                    rack_id
+                    and info["rack_id"] != rack_id
+                ):
+                    return False
+
+                if rack_name:
+
+                    if (
+                        info["rack_name"].casefold()
+                        != rack_name.casefold()
+                    ):
+                        return False
+
+                if column_name:
+
+                    if (
+                        info["column_name"].casefold()
+                        != column_name.casefold()
+                    ):
+                        return False
+
+                return True
+
+            # =====================================================
+            # 10. GROUPING KEYS
+            # =====================================================
+
+            rack_product_map = {}
+
+            def get_group_key(info, product_id):
+
+                rack_identity = (
+                    f"id:{info['rack_id']}"
+                    if info["rack_id"]
+                    else f"name:{info['rack_name'].casefold()}"
+                )
+
+                return (
+                    info["warehouse_id"],
+                    rack_identity,
+                    info["column_name"].casefold(),
+                    product_id,
+                )
+
+            def get_or_create_row(info, product):
+
+                key = get_group_key(info, product.id)
+
+                if key not in rack_product_map:
+
+                    rack_product_map[key] = {
+                        **info,
+                        **get_product_data(product),
+
+                        "rack_stock": 0,
+                        "rack_lock": 0,
+                        "available_stock": 0,
+
+                        "usable_stock": 0,
+                        "damaged_stock": 0,
+                        "partially_damaged_stock": 0,
+                        "liquidation_stock": 0,
+                        "other_stock": 0,
+
+                        "order_quantity": 0,
+                        "total_orders": 0,
+                        "total_order_items": 0,
+
+                        "has_inventory_record": False,
+
+                        "stock_details": [],
+                        "orders": [],
+                    }
+
+                return rack_product_map[key]
+
+            # =====================================================
+            # 11. PROCESS CURRENT PRODUCT RACK STOCK
+            # =====================================================
+
+            usability_field_map = {
+                "usable": "usable_stock",
+                "damaged": "damaged_stock",
+                "partially_damaged": "partially_damaged_stock",
+                "liquidation_stock": "liquidation_stock",
+            }
+
+            for product in products.iterator(chunk_size=500):
+
+                rack_entries = self.get_rack_entries(
+                    product.rack_details
+                )
+
+                for entry in rack_entries:
+
+                    info = get_rack_info(
+                        entry,
+                        product.warehouse_id,
+                    )
+
+                    if not matches_rack_filters(info):
+                        continue
+
+                    row = get_or_create_row(
+                        info,
+                        product,
+                    )
+
+                    row["has_inventory_record"] = True
+
+                    current_stock = self.to_integer(
+                        entry.get("rack_stock")
+                    )
+
+                    current_lock = self.to_integer(
+                        entry.get("rack_lock")
+                    )
+
+                    usability = self.to_text(
+                        entry.get("usability")
+                    ).lower()
+
+                    available_stock = max(
+                        0,
+                        current_stock - current_lock,
+                    )
+
+                    row["rack_stock"] += current_stock
+                    row["rack_lock"] += current_lock
+                    row["available_stock"] += available_stock
+
+                    usability_field = usability_field_map.get(
+                        usability,
+                        "other_stock",
+                    )
+
+                    row[usability_field] += current_stock
+
+                    row["stock_details"].append({
+                        "rack_id": info["rack_id"],
+                        "rack_name": info["rack_name"],
+                        "column_name": info["column_name"],
+                        "usability": usability,
+                        "rack_stock": current_stock,
+                        "rack_lock": current_lock,
+                        "available_stock": available_stock,
+                    })
+
+            # =====================================================
+            # 12. FETCH ORDER ITEMS
+            # =====================================================
+
+            order_items = OrderItem.objects.select_related(
+                "order",
+                "order__customer",
+                "order__manage_staff",
+                "order__warehouses",
+                "order__company",
+                "product",
+                "product__warehouse",
+                "product__product_category",
+                "product__main_category",
+                "size",
+                "variant",
+            ).prefetch_related(
+                "product__family"
+            ).exclude(
+                Q(order__status__iexact="Invoice Rejected")
+                | Q(order__status__iexact="Shipped")
+            ).filter(
+                product_id__in=products.values("id")
+            ).order_by(
+                "-order__order_date",
+                "-order_id",
+                "id",
+            )
+
+            # Order.order_date is a CharField in the existing model.
+            # Dates are parsed in Python to avoid invalid date casts.
+
+            skipped_invalid_date_items = 0
+            items_without_rack_allocation = 0
+            matched_order_ids = set()
+            matched_order_item_ids = set()
+
+            # =====================================================
+            # 13. PROCESS ORDER RACK ALLOCATIONS
+            # =====================================================
+
+            for item in order_items.iterator(chunk_size=500):
+
+                order = item.order
+                product = item.product
+
+                current_order_date = self.get_order_date(
+                    order.order_date
+                )
+
+                # Apply date filters only to order information.
+
+                if parsed_start_date or parsed_end_date:
+
+                    if current_order_date is None:
+                        skipped_invalid_date_items += 1
+                        continue
+
+                    if (
+                        parsed_start_date
+                        and current_order_date < parsed_start_date
+                    ):
+                        continue
+
+                    if (
+                        parsed_end_date
+                        and current_order_date > parsed_end_date
+                    ):
+                        continue
+
+                item_racks = self.get_rack_entries(
+                    item.rack_details
+                )
+
+                if not item_racks:
+
+                    if (
+                        not warehouse_id
+                        or order.warehouses_id == warehouse_id
+                    ):
+                        items_without_rack_allocation += 1
+
+                    continue
+
+                # Combine repeated allocations for the same
+                # order item, rack and column.
+
+                item_allocation_map = {}
+
+                for entry in item_racks:
+
+                    info = get_rack_info(
+                        entry,
+                        order.warehouses_id
+                        or product.warehouse_id,
+                    )
+
+                    if not matches_rack_filters(info):
+                        continue
+
+                    quantity = self.to_integer(
+                        entry.get("quantity")
+                    )
+
+                    if quantity <= 0:
+                        continue
+
+                    key = get_group_key(
+                        info,
+                        product.id,
+                    )
+
+                    if key not in item_allocation_map:
+
+                        item_allocation_map[key] = {
+                            "info": info,
+                            "quantity": 0,
+                            "allocations": [],
+                        }
+
+                    item_allocation_map[key]["quantity"] += quantity
+
+                    item_allocation_map[key]["allocations"].append({
+                        "rack_id": info["rack_id"],
+                        "rack_name": info["rack_name"],
+                        "column_name": info["column_name"],
+                        "quantity": quantity,
+                        "usability": entry.get("usability"),
+                    })
+
+                # =================================================
+                # 14. MERGE STOCK AND ORDER INFORMATION
+                # =================================================
+
+                for allocation in item_allocation_map.values():
+
+                    info = allocation["info"]
+                    rack_quantity = allocation["quantity"]
+
+                    row = get_or_create_row(
+                        info,
+                        product,
+                    )
+
+                    row["order_quantity"] += rack_quantity
+
+                    matched_order_ids.add(order.id)
+                    matched_order_item_ids.add(item.id)
+
+                    order_data = {
+                        "order_id": order.id,
+                        "order_item_id": item.id,
+                        "invoice": order.invoice,
+                        "order_date": order.order_date,
+
+                        "billing_date": (
+                            order.billing_date.isoformat()
+                            if order.billing_date else None
+                        ),
+
+                        "status": order.status,
+                        "payment_status": order.payment_status,
+
+                        "customer_id": order.customer_id,
+                        "customer_name": (
+                            order.customer.name
+                            if order.customer else None
+                        ),
+
+                        "staff_id": order.manage_staff_id,
+                        "staff_name": (
+                            order.manage_staff.name
+                            if order.manage_staff else None
+                        ),
+
+                        "company_id": order.company_id,
+                        "company_name": (
+                            order.company.name
+                            if order.company else None
+                        ),
+
+                        "order_warehouse_id": order.warehouses_id,
+                        "order_warehouse_name": (
+                            order.warehouses.name
+                            if order.warehouses else None
+                        ),
+
+                        **info,
+
+                        "product_id": product.id,
+                        "product_name": product.name,
+                        "image": self.get_image_url(
+                            request,
+                            product.image,
+                        ),
+                        "hsn_code": product.hsn_code,
+                        "size": product.size,
+                        "order_item_size": (
+                            item.size.attribute
+                            if item.size else product.size
+                        ),
+                        "color": product.color,
+                        "unit": product.unit,
+                        "variantID": product.variantID,
+
+                        "variant_id": item.variant_id,
+                        "variant_name": (
+                            item.variant.name
+                            if item.variant else None
+                        ),
+
+                        # Entire OrderItem quantity.
+                        "order_item_quantity": item.quantity,
+
+                        # Quantity allocated to this rack column.
+                        "quantity": rack_quantity,
+
+                        "rate": item.rate,
+                        "discount": item.discount,
+                        "tax": item.tax,
+                        "description": item.description,
+
+                        "rack_details": allocation["allocations"],
+                    }
+
+                    row["orders"].append(order_data)
+
+            # =====================================================
+            # 15. FINALIZE PRODUCT REPORT ROWS
+            # =====================================================
+
+            results = list(rack_product_map.values())
+
+            for row in results:
+
+                row["total_orders"] = len({
+                    order["order_id"]
+                    for order in row["orders"]
+                })
+
+                row["total_order_items"] = len({
+                    order["order_item_id"]
+                    for order in row["orders"]
+                })
+
+                row["orders"].sort(
+                    key=lambda order: (
+                        self.get_order_date(order["order_date"])
+                        or date.min,
+                        order["order_id"],
+                    ),
+                    reverse=True,
+                )
+
+                # This is a comparison, not a new stock deduction.
+                row["lock_order_difference"] = (
+                    row["rack_lock"] - row["order_quantity"]
+                )
+
+            results.sort(
+                key=lambda row: (
+                    (row["warehouse_name"] or "").casefold(),
+                    (row["rack_name"] or "").casefold(),
+                    (row["column_name"] or "").casefold(),
+                    (row["product_name"] or "").casefold(),
+                    row["product_id"],
+                )
+            )
+
+            # =====================================================
+            # 16. GENERATE RACK WISE SUMMARY
+            # =====================================================
+
+            rack_summary_map = {}
+
+            for row in results:
+
+                rack_identity = (
+                    f"id:{row['rack_id']}"
+                    if row["rack_id"]
+                    else f"name:{row['rack_name'].casefold()}"
+                )
+
+                summary_key = (
+                    row["warehouse_id"],
+                    rack_identity,
+                )
+
+                if summary_key not in rack_summary_map:
+
+                    rack_summary_map[summary_key] = {
+                        "warehouse_id": row["warehouse_id"],
+                        "warehouse_name": row["warehouse_name"],
+                        "rack_id": row["rack_id"],
+                        "rack_name": row["rack_name"],
+
+                        "product_ids": set(),
+                        "column_names": set(),
+                        "order_ids": set(),
+
+                        "total_rack_stock": 0,
+                        "total_rack_lock": 0,
+                        "total_available_stock": 0,
+                        "total_order_quantity": 0,
+
+                        "total_usable_stock": 0,
+                        "total_damaged_stock": 0,
+                        "total_partially_damaged_stock": 0,
+                        "total_liquidation_stock": 0,
+                        "total_other_stock": 0,
+                    }
+
+                rack_summary = rack_summary_map[summary_key]
+
+                rack_summary["product_ids"].add(
+                    row["product_id"]
+                )
+
+                if row["column_name"]:
+                    rack_summary["column_names"].add(
+                        row["column_name"]
+                    )
+
+                rack_summary["order_ids"].update(
+                    order["order_id"]
+                    for order in row["orders"]
+                )
+
+                rack_summary["total_rack_stock"] += (
+                    row["rack_stock"]
+                )
+
+                rack_summary["total_rack_lock"] += (
+                    row["rack_lock"]
+                )
+
+                rack_summary["total_available_stock"] += (
+                    row["available_stock"]
+                )
+
+                rack_summary["total_order_quantity"] += (
+                    row["order_quantity"]
+                )
+
+                rack_summary["total_usable_stock"] += (
+                    row["usable_stock"]
+                )
+
+                rack_summary["total_damaged_stock"] += (
+                    row["damaged_stock"]
+                )
+
+                rack_summary["total_partially_damaged_stock"] += (
+                    row["partially_damaged_stock"]
+                )
+
+                rack_summary["total_liquidation_stock"] += (
+                    row["liquidation_stock"]
+                )
+
+                rack_summary["total_other_stock"] += (
+                    row["other_stock"]
+                )
+
+            rack_summaries = []
+
+            for rack_summary in rack_summary_map.values():
+
+                rack_summary["total_products"] = len(
+                    rack_summary.pop("product_ids")
+                )
+
+                rack_summary["total_orders"] = len(
+                    rack_summary.pop("order_ids")
+                )
+
+                rack_summary["column_names"] = sorted(
+                    rack_summary["column_names"]
+                )
+
+                rack_summary["total_columns"] = len(
+                    rack_summary["column_names"]
+                )
+
+                rack_summaries.append(rack_summary)
+
+            # =====================================================
+            # 17. OVERALL SUMMARY
+            # =====================================================
+
+            total_records = len(results)
+
+            summary = {
+                "total_warehouses": len({
+                    row["warehouse_id"]
+                    for row in results
+                    if row["warehouse_id"] is not None
+                }),
+
+                "total_racks": len(rack_summaries),
+
+                "total_products": len({
+                    row["product_id"]
+                    for row in results
+                }),
+
+                "total_records": total_records,
+
+                "total_rack_stock": sum(
+                    row["rack_stock"]
+                    for row in results
+                ),
+
+                "total_rack_lock": sum(
+                    row["rack_lock"]
+                    for row in results
+                ),
+
+                "total_available_stock": sum(
+                    row["available_stock"]
+                    for row in results
+                ),
+
+                "total_usable_stock": sum(
+                    row["usable_stock"]
+                    for row in results
+                ),
+
+                "total_damaged_stock": sum(
+                    row["damaged_stock"]
+                    for row in results
+                ),
+
+                "total_partially_damaged_stock": sum(
+                    row["partially_damaged_stock"]
+                    for row in results
+                ),
+
+                "total_liquidation_stock": sum(
+                    row["liquidation_stock"]
+                    for row in results
+                ),
+
+                "total_other_stock": sum(
+                    row["other_stock"]
+                    for row in results
+                ),
+
+                "total_orders": len(matched_order_ids),
+
+                "total_order_items": len(
+                    matched_order_item_ids
+                ),
+
+                "total_order_quantity": sum(
+                    row["order_quantity"]
+                    for row in results
+                ),
+
+                "total_lock_order_difference": sum(
+                    row["lock_order_difference"]
+                    for row in results
+                ),
+
+                "records_without_inventory": sum(
+                    1 for row in results
+                    if not row["has_inventory_record"]
+                ),
+            }
+
+            # =====================================================
+            # 18. PAGINATION
+            # =====================================================
+
+            total_pages = (
+                total_records + page_size - 1
+            ) // page_size
+
+            start_index = (page - 1) * page_size
+            end_index = start_index + page_size
+
+            paginated_results = results[
+                start_index:end_index
+            ]
+
+            # =====================================================
+            # 19. RACK DROPDOWN FILTER OPTIONS
+            # =====================================================
+
+            rack_options = [
+                {
+                    "rack_id": rack["rack_id"],
+                    "rack_name": rack["rack_name"],
+                    "warehouse_id": rack["warehouse_id"],
+                    "warehouse_name": rack["warehouse_name"],
+                    "column_names": rack["column_names"],
+                }
+                for rack in rack_map.values()
+                if (
+                    not warehouse_id
+                    or rack["warehouse_id"] == warehouse_id
+                )
+            ]
+
+            rack_options.sort(
+                key=lambda rack: (
+                    (rack["warehouse_name"] or "").casefold(),
+                    (rack["rack_name"] or "").casefold(),
+                )
+            )
+
+            warehouse_options = [
+                {
+                    "id": key,
+                    "name": value,
+                }
+                for key, value in warehouse_map.items()
+            ]
+
+            warehouse_options.sort(
+                key=lambda warehouse: warehouse["name"] or ""
+            )
+
+            # =====================================================
+            # 20. FINAL RESPONSE
+            # =====================================================
+
+            return Response(
+                {
+                    "status": "success",
+                    "message": (
+                        "Rack wise product and order report "
+                        "fetched successfully."
+                    ),
+
+                    "filters": {
+                        "warehouse_id": warehouse_id,
+                        "rack_id": rack_id,
+                        "rack_name": rack_name or None,
+                        "column_name": column_name or None,
+                        "start_date": start_date or None,
+                        "end_date": end_date or None,
+                        "search": search or None,
+                        "product_id": product_id,
+                        "size": size or None,
+                        "color": color or None,
+                        "excluded_statuses": (
+                            self.EXCLUDED_STATUSES
+                        ),
+                    },
+
+                    "filter_options": {
+                        "warehouses": warehouse_options,
+                        "racks": rack_options,
+                    },
+
+                    "summary": summary,
+
+                    "rack_summary": rack_summaries,
+
+                    "pagination": {
+                        "current_page": page,
+                        "page_size": page_size,
+                        "total_records": total_records,
+                        "total_pages": total_pages,
+                        "has_next": page < total_pages,
+                        "has_previous": (
+                            page > 1 and total_records > 0
+                        ),
+                    },
+
+                    "diagnostics": {
+                        "invalid_order_date_items": (
+                            skipped_invalid_date_items
+                        ),
+                        "items_without_rack_allocation": (
+                            items_without_rack_allocation
+                        ),
+                    },
+
+                    "data": paginated_results,
+                },
+                status=status.HTTP_200_OK,
+            )
+
+        except Exception:
+
+            logger.exception(
+                "Error generating rack wise product order report"
+            )
+
+            return Response(
+                {
+                    "status": "error",
+                    "message": (
+                        "Unable to fetch rack wise product "
+                        "and order report."
+                    ),
+                },
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
