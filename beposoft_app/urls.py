@@ -483,6 +483,9 @@ urlpatterns = [
     path("api/vehicle/service/history/", VehicleServiceHistoryView.as_view()),
     path("api/vehicle/service/history/edit/<int:pk>/", VehicleServiceHistoryDetailView.as_view()),
 
+    # reck reports
+    path("api/reports/rack/wise/products/", RackWiseProductOrderReportView.as_view()),
+
     # comparison api
     path("api/orders/comparison/report/", OrderComparisonReportView.as_view()),
 
