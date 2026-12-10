@@ -2373,6 +2373,7 @@ class LocalPurchaseOrderItem(models.Model):
     lpo = models.ForeignKey(LocalPurchaseOrder, on_delete=models.CASCADE, related_name="items")
     product = models.CharField(max_length=500, null=True, blank=True)
     product_description = models.CharField(max_length=500, null=True, blank=True)
+    unit = models.CharField(max_length=50, null=True, blank=True)
     quantity = models.PositiveIntegerField(null=True, blank=True)
     rate = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
     amount = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)

@@ -363,15 +363,19 @@
                         Sl No
                     </th>
 
-                    <th style="width: 37%;">
+                    <th style="width: 32%;">
                         Product Description
                     </th>
 
-                    <th style="width: 15%;">
+                    <th style="width: 10%;">
+                        Unit
+                    </th>
+
+                    <th style="width: 12%;">
                         Quantity
                     </th>
 
-                    <th style="width: 20%;">
+                    <th style="width: 18%;">
                         Rate
                     </th>
 
@@ -402,6 +406,10 @@
                                 {{ item.product_description|default:"--" }}
                             </span>
 
+                        </td>
+
+                        <td>
+                            {{ item.unit|default:"--" }}
                         </td>
 
                         <td>
@@ -443,7 +451,7 @@
                 {% empty %}
 
                     <tr>
-                        <td colspan="5">
+                        <td colspan="6">
                             No purchase items available
                         </td>
                     </tr>
@@ -453,7 +461,7 @@
                 <tr class="total">
 
                     <td
-                        colspan="2"
+                        colspan="3"
                         class="total-label"
                     >
                         TOTAL

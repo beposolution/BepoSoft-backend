@@ -4435,6 +4435,7 @@ class LocalPurchaseOrderItemSerializer(serializers.ModelSerializer):
             "id",
             "product",
             "product_description",
+            "unit",
             "quantity",
             "rate",
             "amount"
