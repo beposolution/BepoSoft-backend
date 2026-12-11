@@ -506,6 +506,7 @@ urlpatterns = [
     path("api/staff/salary/calculate/", StaffMonthlySalaryCalculationView.as_view()),
     path("api/staff/monthly/salary/", StaffMonthlySalaryView.as_view()),
     path("api/staff/monthly/salary/<int:pk>/", StaffMonthlySalaryDetailView.as_view()),
+    path("api/staff/my/monthly/salary/", MyMonthlySalaryView.as_view()),
 
     # company-wise banking
     path('api/finance/report/company/wise/<int:company_id>/', CompanyWiseFinanceReportAPIView.as_view()),

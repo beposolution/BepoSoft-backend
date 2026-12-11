@@ -39630,6 +39630,472 @@ class StaffMonthlySalaryDetailView(BaseTokenView):
 
 
 
+class MyMonthlySalaryView(BaseTokenView):
+
+    def get(self, request):
+        try:
+
+            user, error_response = self.get_user_from_token(
+                request
+            )
+
+            if error_response:
+                return error_response
+
+            month = request.query_params.get("month")
+            year = request.query_params.get("year")
+
+            if month is not None:
+                try:
+                    month = int(month)
+
+                    if month < 1 or month > 12:
+                        raise ValueError
+
+                except (TypeError, ValueError):
+                    return Response(
+                        {
+                            "status": "error",
+                            "message": "Month must be between 1 and 12"
+                        },
+                        status=status.HTTP_400_BAD_REQUEST
+                    )
+
+            if year is not None:
+                try:
+                    year = int(year)
+
+                    if year < 1 or year > 9999:
+                        raise ValueError
+
+                except (TypeError, ValueError):
+                    return Response(
+                        {
+                            "status": "error",
+                            "message": "Invalid year"
+                        },
+                        status=status.HTTP_400_BAD_REQUEST
+                    )
+
+            # -----------------------------------------------------
+            # GET LOGGED-IN STAFF BASE SALARY
+            # -----------------------------------------------------
+
+            staff_salary = StaffSalary.objects.filter(
+                staff=user
+            ).first()
+
+            if not staff_salary:
+                return Response(
+                    {
+                        "status": "error",
+                        "message": (
+                            "Salary has not been added "
+                            "for this staff"
+                        )
+                    },
+                    status=status.HTTP_404_NOT_FOUND
+                )
+
+            monthly_salary = Decimal(
+                str(staff_salary.salary or 0)
+            )
+
+            # -----------------------------------------------------
+            # GET ONLY LOGGED-IN STAFF MONTHLY SALARY RECORDS
+            # -----------------------------------------------------
+
+            queryset = (
+                StaffMonthlySalary.objects
+                .select_related("staff")
+                .filter(staff=user)
+            )
+
+            # -----------------------------------------------------
+            # APPLY FILTERS
+            # -----------------------------------------------------
+
+            if month is not None:
+                queryset = queryset.filter(
+                    month=month
+                )
+
+            if year is not None:
+                queryset = queryset.filter(
+                    year=year
+                )
+
+            queryset = queryset.order_by(
+                "-year",
+                "-month"
+            )
+
+            # -----------------------------------------------------
+            # SALARY CALCULATION DAYS
+            # -----------------------------------------------------
+
+            salary_calculation_days = Decimal("30")
+
+            # -----------------------------------------------------
+            # PER DAY SALARY
+            # -----------------------------------------------------
+
+            per_day_salary = (
+                monthly_salary /
+                salary_calculation_days
+            ).quantize(
+                Decimal("0.01"),
+                rounding=ROUND_HALF_UP
+            )
+
+            salary_data = []
+
+            # -----------------------------------------------------
+            # CALCULATE EACH MONTHLY SALARY RECORD
+            # -----------------------------------------------------
+
+            for monthly_record in queryset:
+
+                # -------------------------------------------------
+                # ATTENDANCE DETAILS
+                # -------------------------------------------------
+
+                present = Decimal(
+                    str(monthly_record.present or 0)
+                )
+
+                absent = Decimal(
+                    str(monthly_record.absent or 0)
+                )
+
+                half_day = Decimal(
+                    str(monthly_record.half_day or 0)
+                )
+
+                paid_leaves = Decimal(
+                    str(monthly_record.paid_leaves or 0)
+                )
+
+                # -------------------------------------------------
+                # PAID LEAVE ADJUSTMENT
+                # -------------------------------------------------
+
+                deductible_absent_days = max(
+                    Decimal("0"),
+                    absent - paid_leaves
+                )
+
+                paid_leave_used = min(
+                    absent,
+                    paid_leaves
+                )
+
+                remaining_paid_leaves = max(
+                    Decimal("0"),
+                    paid_leaves - paid_leave_used
+                )
+
+                # -------------------------------------------------
+                # ABSENT DEDUCTION
+                # -------------------------------------------------
+
+                absent_deduction = (
+                    deductible_absent_days *
+                    per_day_salary
+                ).quantize(
+                    Decimal("0.01"),
+                    rounding=ROUND_HALF_UP
+                )
+
+                # -------------------------------------------------
+                # HALF DAY DEDUCTION
+                # -------------------------------------------------
+
+                half_day_deduction = (
+                    half_day *
+                    per_day_salary *
+                    Decimal("0.5")
+                ).quantize(
+                    Decimal("0.01"),
+                    rounding=ROUND_HALF_UP
+                )
+
+                # -------------------------------------------------
+                # TOTAL ATTENDANCE DEDUCTION
+                # -------------------------------------------------
+
+                attendance_deduction = (
+                    absent_deduction +
+                    half_day_deduction
+                ).quantize(
+                    Decimal("0.01"),
+                    rounding=ROUND_HALF_UP
+                )
+
+                # -------------------------------------------------
+                # ATTENDANCE PAYABLE SALARY
+                # -------------------------------------------------
+
+                attendance_payable_salary = (
+                    monthly_salary -
+                    attendance_deduction
+                ).quantize(
+                    Decimal("0.01"),
+                    rounding=ROUND_HALF_UP
+                )
+
+                # -------------------------------------------------
+                # BONUS
+                # -------------------------------------------------
+
+                bonus = Decimal(
+                    str(monthly_record.bonus or 0)
+                )
+
+                # -------------------------------------------------
+                # INCENTIVES
+                # -------------------------------------------------
+
+                incentives = Decimal(
+                    str(monthly_record.incentives or 0)
+                )
+
+                # -------------------------------------------------
+                # FINES
+                # -------------------------------------------------
+
+                fines = Decimal(
+                    str(monthly_record.fines or 0)
+                )
+
+                # -------------------------------------------------
+                # LATE COMES
+                #
+                # 3 late comes = 0.5 day deduction
+                # 6 late comes = 1 day deduction
+                # 9 late comes = 1.5 days deduction
+                # -------------------------------------------------
+
+                late_comes = int(
+                    monthly_record.late_comes or 0
+                )
+
+                completed_late_groups = (
+                    late_comes // 3
+                )
+
+                late_leave_days = (
+                    Decimal(completed_late_groups) *
+                    Decimal("0.5")
+                )
+
+                # LATE COME DEDUCTION
+
+                late_come_deduction = (
+                    late_leave_days *
+                    per_day_salary
+                ).quantize(
+                    Decimal("0.01"),
+                    rounding=ROUND_HALF_UP
+                )
+
+                # TOTAL ADDITIONS
+
+                total_additions = (
+                    bonus +
+                    incentives
+                ).quantize(
+                    Decimal("0.01"),
+                    rounding=ROUND_HALF_UP
+                )
+
+                # TOTAL DEDUCTIONS
+
+                total_deductions = (
+                    absent_deduction +
+                    half_day_deduction +
+                    late_come_deduction +
+                    fines
+                ).quantize(
+                    Decimal("0.01"),
+                    rounding=ROUND_HALF_UP
+                )
+
+                # GROSS SALARY
+
+                gross_salary = (
+                    monthly_salary +
+                    total_additions
+                ).quantize(
+                    Decimal("0.01"),
+                    rounding=ROUND_HALF_UP
+                )
+
+                # FINAL PAYABLE SALARY
+
+                final_salary = (
+                    attendance_payable_salary +
+                    bonus +
+                    incentives -
+                    fines -
+                    late_come_deduction
+                ).quantize(
+                    Decimal("0.01"),
+                    rounding=ROUND_HALF_UP
+                )
+
+                # GET ACTUAL CALENDAR DAYS
+
+                actual_calendar_days = monthrange(
+                    monthly_record.year,
+                    monthly_record.month
+                )[1]
+
+                # SERIALIZER DATA
+
+                serializer = StaffMonthlySalarySerializer(
+                    monthly_record
+                )
+
+                record_data = dict(
+                    serializer.data
+                )
+
+                # ADD CALCULATED SALARY DETAILS
+
+                record_data.update({
+
+                    "month_name": calendar.month_name[
+                        monthly_record.month
+                    ],
+
+                    "actual_calendar_days": (
+                        actual_calendar_days
+                    ),
+
+                    "monthly_salary": str(
+                        monthly_salary.quantize(
+                            Decimal("0.01"),
+                            rounding=ROUND_HALF_UP
+                        )
+                    ),
+
+                    "salary_calculation_days": 30,
+
+                    "per_day_salary": str(
+                        per_day_salary
+                    ),
+
+                    "paid_leave_used": str(
+                        paid_leave_used
+                    ),
+
+                    "remaining_paid_leaves": str(
+                        remaining_paid_leaves
+                    ),
+
+                    "deductible_absent_days": str(
+                        deductible_absent_days
+                    ),
+
+                    "absent_deduction": str(
+                        absent_deduction
+                    ),
+
+                    "half_day_deduction": str(
+                        half_day_deduction
+                    ),
+
+                    "attendance_deduction": str(
+                        attendance_deduction
+                    ),
+
+                    "attendance_payable_salary": str(
+                        attendance_payable_salary
+                    ),
+
+                    "late_leave_days": str(
+                        late_leave_days
+                    ),
+
+                    "late_come_deduction": str(
+                        late_come_deduction
+                    ),
+
+                    "total_additions": str(
+                        total_additions
+                    ),
+
+                    "total_deductions": str(
+                        total_deductions
+                    ),
+
+                    "gross_salary": str(
+                        gross_salary
+                    ),
+
+                    "final_salary": str(
+                        final_salary
+                    ),
+                })
+
+                salary_data.append(
+                    record_data
+                )
+
+            # FINAL RESPONSE
+
+            return Response(
+                {
+                    "status": "success",
+                    "message": (
+                        "Monthly salary details fetched "
+                        "successfully"
+                    ),
+
+                    "staff": {
+                        "id": user.pk,
+                        "name": user.name,
+                        "staff_id": user.staff_id,
+                        "designation": user.designation,
+                        "department": (
+                            user.department_id.name
+                            if user.department_id
+                            else None
+                        ),
+                        "current_salary": str(
+                            monthly_salary.quantize(
+                                Decimal("0.01"),
+                                rounding=ROUND_HALF_UP
+                            )
+                        ),
+                    },
+
+                    "count": len(salary_data),
+                    "data": salary_data
+                },
+                status=status.HTTP_200_OK
+            )
+
+        except Exception as e:
+
+            logger.exception(
+                "Error fetching my monthly salary: %s",
+                str(e)
+            )
+
+            return Response(
+                {
+                    "status": "error",
+                    "message": (
+                        "An error occurred while fetching "
+                        "monthly salary details"
+                    )
+                },
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
+
+
 
 class OrderHourlySummaryView(BaseTokenView):
 
