@@ -45456,9 +45456,8 @@ class RackWiseProductOrderReportView(BaseTokenView):
             )
 
 
+
 # new full report
-
-
 
 class AllInOneSalesReportView(BaseTokenView):
     SECTIONS = (

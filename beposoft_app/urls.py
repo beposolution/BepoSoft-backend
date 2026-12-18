@@ -520,6 +520,9 @@ urlpatterns = [
     # BDM, BDO, ASD & SD full report view
     path("api/staff/complete/report/", StaffCompleteReportView.as_view()),
 
+    # new full report
+    path("api/reports/sales/all-in-one/", AllInOneSalesReportView.as_view()),
+
     # mail box
     path("api/internal/mails/", InternalMailView.as_view(), name="internal-mails"),
     path("api/internal/mails/<int:pk>/", InternalMailDetailView.as_view(), name="internal-mail-detail"),
