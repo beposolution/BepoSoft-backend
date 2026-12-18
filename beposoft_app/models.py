@@ -1414,7 +1414,7 @@ class BankReceipt(models.Model):
         if not self.payment_receipt:
             last_id = BankReceipt.objects.all().order_by('id').last()
             next_id = last_id.id + 1 if last_id else 1
-            self.payment_receipt = f"ADV-{str(next_id).zfill(4)}{chr(65 + (next_id % 26))}"
+            self.payment_receipt = f"BR-{str(next_id).zfill(4)}{chr(65 + (next_id % 26))}"
         super().save(*args, **kwargs)
 
     def __str__(self):
