@@ -10,6 +10,7 @@ from .serializers import *
 from .models import User
 from django.contrib.auth.hashers import check_password, make_password
 from datetime import datetime, timedelta, time, date
+from datetime import date as report_date, timedelta as report_timedelta
 from django.db.models import Q, CharField, Prefetch, Value, Exists, OuterRef
 from jwt.exceptions import ExpiredSignatureError, InvalidTokenError, DecodeError
 from django.contrib.auth import authenticate
@@ -45459,82 +45460,134 @@ class RackWiseProductOrderReportView(BaseTokenView):
 
 # new full report
 
+
+sales_report_logger = logging.getLogger(__name__)
+
 class AllInOneSalesReportView(BaseTokenView):
     SECTIONS = (
-        "invoice_wise", "state_wise", "bdo_wise",
-        "customer_wise", "product_wise",
+        "invoice_wise",
+        "state_wise",
+        "bdo_wise",
+        "customer_wise",
+        "product_wise",
     )
 
     @staticmethod
-    def money(value):
-        return float(
-            Decimal(str(value or 0)).quantize(
-                Decimal("0.01"), rounding=ROUND_HALF_UP
-            )
-        )
+    def decimal_value(value):
+        return Decimal(str(value if value is not None else 0))
 
     @classmethod
-    def percentage(cls, volume, total):
+    def money(cls, value):
+        return float(cls.decimal_value(value).quantize(
+            Decimal("0.01"), rounding=ROUND_HALF_UP
+        ))
+
+    @classmethod
+    def percentage(cls, value, total):
+        total = cls.decimal_value(total)
         if not total:
             return 0.0
-        return cls.money(Decimal(str(volume)) * 100 / Decimal(str(total)))
+        return cls.money(cls.decimal_value(value) * 100 / total)
 
     @staticmethod
-    def page_data(queryset, request, section, selected_section, mapper):
+    def paginate(request, queryset, section, selected):
         paginator = StandardPagination()
-
-        # All sections have their own page number. For a single section,
-        # also accept the normal ?page=2 parameter.
         paginator.page_query_param = (
-            "page" if selected_section != "all"
-            else f"{section}_page"
+            "page" if selected != "all" else f"{section}_page"
         )
+        rows = paginator.paginate_queryset(queryset, request)
+        return paginator, list(rows)
 
-        page = paginator.paginate_queryset(queryset, request)
-        start = paginator.page.start_index()
-
+    @staticmethod
+    def page_response(paginator, results):
         return {
             "count": paginator.page.paginator.count,
             "next": paginator.get_next_link(),
             "previous": paginator.get_previous_link(),
-            "results": [
-                mapper(row, start + index)
-                for index, row in enumerate(page)
-            ],
+            "results": results,
         }
+
+    def grouped_report(self, request, orders, items, section,
+                       selected, id_field, name_field, name_key,
+                       total_volume):
+        # IMPORTANT: aggregate amounts from Order only; joining OrderItem here
+        # could multiply total_amount by the number of products on an invoice.
+        groups = (
+            orders.values(id_field, name_field)
+            .annotate(
+                bills=Count("pk"),
+                volume=Sum("total_amount"),
+            )
+            .order_by("-volume", id_field)
+        )
+
+        paginator, rows = self.paginate(
+            request, groups, section, selected
+        )
+
+        # Fetch quantities separately for just the groups on this page.
+        # This avoids a nested SUM over a correlated subquery.
+        item_group_field = f"order__{id_field}"
+        ids = [row[id_field] for row in rows]
+        quantities = {}
+        if ids:
+            quantities = {
+                row[item_group_field]: row["qty"] or 0
+                for row in (
+                    items.filter(**{f"{item_group_field}__in": ids})
+                    .values(item_group_field)
+                    .annotate(qty=Sum("quantity"))
+                    .order_by()
+                )
+            }
+
+        start_rank = paginator.page.start_index()
+        results = []
+        for index, row in enumerate(rows):
+            group_id = row[id_field]
+            results.append({
+                "rank": start_rank + index,
+                "id": group_id,
+                name_key: row[name_field],
+                "bills": row["bills"],
+                "qty": quantities.get(group_id, 0),
+                "volume": self.money(row["volume"]),
+                "percentage": self.percentage(row["volume"], total_volume),
+            })
+
+        return self.page_response(paginator, results)
 
     def get(self, request):
         try:
-            user, error_response = self.get_user_from_token(request)
+            # Token authentication only. No REPORT_ROLES allowlist.
+            auth_user, error_response = self.get_user_from_token(request)
             if error_response:
                 return error_response
 
-            # Required parameters: do not query orders without both dates.
             start_raw = request.query_params.get("start_date", "").strip()
             end_raw = request.query_params.get("end_date", "").strip()
             selected = request.query_params.get("section", "all").strip()
-
             if not start_raw or not end_raw:
                 return Response({
                     "status": "error",
-                    "message": "start_date and end_date are required."
+                    "message": "start_date and end_date are required.",
                 }, status=status.HTTP_400_BAD_REQUEST)
 
             try:
-                start = date.fromisoformat(start_raw)
-                end = date.fromisoformat(end_raw)
+                start = report_date.fromisoformat(start_raw)
+                end = report_date.fromisoformat(end_raw)
                 if start.isoformat() != start_raw or end.isoformat() != end_raw:
                     raise ValueError
             except ValueError:
                 return Response({
                     "status": "error",
-                    "message": "Invalid date format. Use YYYY-MM-DD."
+                    "message": "Invalid date format. Use YYYY-MM-DD.",
                 }, status=status.HTTP_400_BAD_REQUEST)
 
             if start > end:
                 return Response({
                     "status": "error",
-                    "message": "start_date cannot be greater than end_date."
+                    "message": "start_date cannot be greater than end_date.",
                 }, status=status.HTTP_400_BAD_REQUEST)
 
             if selected not in ("all", *self.SECTIONS):
@@ -45544,45 +45597,48 @@ class AllInOneSalesReportView(BaseTokenView):
                     "allowed_sections": ["all", *self.SECTIONS],
                 }, status=status.HTTP_400_BAD_REQUEST)
 
-            # Order.order_date is a CharField; stored values must start
-            # with YYYY-MM-DD. Next-day exclusive bound includes ISO timestamps.
+            # order_date is a CharField with ISO-format YYYY-MM-DD values.
+            # An exclusive next-day bound also includes ISO date-time strings.
             orders = Order.objects.filter(
                 order_date__gte=start.isoformat()
             ).order_by()
-            if end == date.max:
+            if end == report_date.max:
                 orders = orders.filter(
-                    Q(order_date__lt=end.isoformat()) |
-                    Q(order_date__startswith=end.isoformat())
+                    Q(order_date__lt=end.isoformat())
+                    | Q(order_date__startswith=end.isoformat())
                 )
             else:
                 orders = orders.filter(
-                    order_date__lt=(end + timedelta(days=1)).isoformat()
+                    order_date__lt=(end + report_timedelta(days=1)).isoformat()
                 )
 
-            # Same CSO Bepocart exclusion as existing ProductSalesReportView.
+            # Keep the existing CSO Bepocart visibility rule, but define
+            # department independently of any role-based access checks.
+            department = (
+                getattr(getattr(auth_user, "department_id", None), "name", "")
+                or ""
+            ).strip().lower()
             if department == "cso":
                 orders = orders.exclude(
-                    Q(manage_staff__department_id__name__iexact="bepocart") |
-                    Q(family__name__iexact="bepocart")
+                    Q(manage_staff__department_id__name__iexact="bepocart")
+                    | Q(family__name__iexact="bepocart")
                 )
 
-            # Optional exact status filter. By default includes all statuses
-            # (matching the existing state-wise report's order population).
             order_status = request.query_params.get("status", "").strip()
             if order_status:
                 orders = orders.filter(status__iexact=order_status)
 
-            # Optional branch filter (warehouse).
-            warehouse_id = request.query_params.get("warehouse_id", "").strip()
-            if warehouse_id:
+            warehouse_raw = request.query_params.get("warehouse_id", "").strip()
+            warehouse_id = None
+            if warehouse_raw:
                 try:
-                    warehouse_id = int(warehouse_id)
-                    if warehouse_id <= 0 or warehouse_id > 2147483647:
+                    warehouse_id = int(warehouse_raw)
+                    if not 0 < warehouse_id <= 2147483647:
                         raise ValueError
                 except ValueError:
                     return Response({
                         "status": "error",
-                        "message": "warehouse_id must be a positive integer."
+                        "message": "warehouse_id must be a positive integer.",
                     }, status=status.HTTP_400_BAD_REQUEST)
                 orders = orders.filter(warehouses_id=warehouse_id)
 
@@ -45590,64 +45646,50 @@ class AllInOneSalesReportView(BaseTokenView):
                 order_id__in=orders.values("pk")
             ).order_by()
 
-            # A correlated quantity subquery avoids joining Order to its
-            # items when summing Order.total_amount. No duplicate bill amounts.
-            order_qty = (
-                OrderItem.objects.filter(order_id=OuterRef("pk"))
-                .order_by()
-                .values("order_id")
-                .annotate(total_qty=Sum("quantity"))
-                .values("total_qty")[:1]
-            )
-
-            money_field = DecimalField(max_digits=24, decimal_places=2)
-            order_rows = orders.annotate(
-                bill_qty=Coalesce(
-                    Subquery(order_qty, output_field=BigIntegerField()),
-                    Value(0),
-                    output_field=BigIntegerField(),
-                ),
-                bill_volume=Cast("total_amount", money_field),
-            )
-
-            # Template formula: product volume = quantity x historical rate.
-            # No current selling price, tax, discount or shipping is added.
-            line_volume = ExpressionWrapper(
-                F("quantity") * F("rate"),
-                output_field=money_field,
-            )
-
-            order_summary = order_rows.aggregate(
+            # Separate order and item totals; no duplicated invoice amount.
+            order_totals = orders.aggregate(
                 bills=Count("pk"),
-                qty=Sum("bill_qty"),
-                volume=Sum("bill_volume"),
+                volume=Sum("total_amount"),
             )
-            product_summary = items.aggregate(
-                volume=Sum(line_volume)
+            line_value = ExpressionWrapper(
+                F("rate") * F("quantity"),
+                output_field=DecimalField(max_digits=24, decimal_places=2),
+            )
+            item_totals = items.aggregate(
+                qty=Sum("quantity"),
+                volume=Sum(line_value),
             )
 
-            total_bills = order_summary["bills"]
-            total_qty = order_summary["qty"] or 0
-            total_volume = order_summary["volume"] or Decimal("0")
-            product_volume = product_summary["volume"] or Decimal("0")
-
+            total_bills = order_totals["bills"] or 0
+            total_qty = item_totals["qty"] or 0
+            total_volume = self.decimal_value(order_totals["volume"])
+            product_volume = self.decimal_value(item_totals["volume"])
+            reported_total = self.money(total_volume)
+            reported_product = self.money(product_volume)
             data = {}
 
-            # A. Invoice-wise master: paginate whole invoices to keep their
-            # products together. Use items[].volume when displaying item rows.
+            # A. Invoice Wise: highest order total first.
             if selected in ("all", "invoice_wise"):
-                invoice_qs = (
-                    order_rows.select_related("customer", "state", "manage_staff")
+                invoice_queryset = (
+                    orders.select_related("customer", "state", "manage_staff")
                     .prefetch_related(
-                        Prefetch("items", queryset=OrderItem.objects
-                                 .select_related("product").order_by("pk"))
+                        Prefetch(
+                            "items",
+                            queryset=OrderItem.objects.select_related("product")
+                            .order_by("pk"),
+                        )
                     )
-                    .order_by("-bill_volume", "pk")
+                    .order_by("-total_amount", "pk")
                 )
-
-                def invoice_row(order, rank):
-                    return {
-                        "rank": rank,
+                paginator, rows = self.paginate(
+                    request, invoice_queryset, "invoice_wise", selected
+                )
+                results = []
+                first_rank = paginator.page.start_index()
+                for index, order in enumerate(rows):
+                    order_items = list(order.items.all())
+                    results.append({
+                        "rank": first_rank + index,
                         "order_id": order.pk,
                         "invoice_no": order.invoice,
                         "date": order.order_date,
@@ -45656,8 +45698,8 @@ class AllInOneSalesReportView(BaseTokenView):
                         "state": order.state.name,
                         "bdo_name": order.manage_staff.name,
                         "status": order.status,
-                        "qty": order.bill_qty,
-                        "volume": self.money(order.bill_volume),
+                        "qty": sum(item.quantity for item in order_items),
+                        "volume": self.money(order.total_amount),
                         "items": [
                             {
                                 "product_id": item.product_id,
@@ -45666,68 +45708,49 @@ class AllInOneSalesReportView(BaseTokenView):
                                 "price": self.money(item.rate),
                                 "volume": self.money(item.rate * item.quantity),
                             }
-                            for item in order.items.all()
+                            for item in order_items
                         ],
-                    }
+                    })
+                data["invoice_wise"] = self.page_response(paginator, results)
 
-                data["invoice_wise"] = self.page_data(
-                    invoice_qs, request, "invoice_wise", selected, invoice_row
-                )
-
-            # B, C, D: State-wise, BDO-wise and Customer-wise.
-            # Aggregate Order only: one bill amount per order.
+            # B/C/D: highest invoice volume first.
             groups = {
                 "state_wise": ("state_id", "state__name", "state_name"),
-                "bdo_wise": ("manage_staff_id", "manage_staff__name", "bdo_name"),
-                "customer_wise": ("customer_id", "customer__name", "customer_name"),
+                "bdo_wise": (
+                    "manage_staff_id", "manage_staff__name", "bdo_name"
+                ),
+                "customer_wise": (
+                    "customer_id", "customer__name", "customer_name"
+                ),
             }
-
-            for section, (id_field, name_field, label) in groups.items():
-                if selected not in ("all", section):
-                    continue
-
-                group_qs = (
-                    order_rows.values(id_field, name_field)
-                    .annotate(
-                        bills=Count("pk"),
-                        qty=Sum("bill_qty"),
-                        volume=Sum("bill_volume"),
+            for section, (id_field, name_field, name_key) in groups.items():
+                if selected in ("all", section):
+                    data[section] = self.grouped_report(
+                        request, orders, items, section, selected,
+                        id_field, name_field, name_key, total_volume,
                     )
-                    .order_by("-volume", id_field)
-                )
 
-                def group_row(row, rank):
-                    return {
-                        "rank": rank,
-                        "id": row[id_field],
-                        label: row[name_field],
-                        "bills": row["bills"],
-                        "qty": row["qty"] or 0,
-                        "volume": self.money(row["volume"]),
-                        "percentage": self.percentage(row["volume"], total_volume),
-                    }
-
-                data[section] = self.page_data(
-                    group_qs, request, section, selected, group_row
-                )
-
-            # E. Product-wise: quantity descending, then volume, then ID.
+            # E. Product Wise: highest actual sold quantity first.
             if selected in ("all", "product_wise"):
-                product_qs = (
+                products = (
                     items.values("product_id", "product__name")
                     .annotate(
                         bills=Count("order_id", distinct=True),
                         qty=Sum("quantity"),
-                        volume=Sum(line_volume),
+                        volume=Sum(line_value),
                     )
                     .order_by("-qty", "-volume", "product_id")
                 )
-
-                def product_row(row, rank):
+                paginator, rows = self.paginate(
+                    request, products, "product_wise", selected
+                )
+                start_rank = paginator.page.start_index()
+                results = []
+                for index, row in enumerate(rows):
                     qty = row["qty"] or 0
-                    volume = row["volume"] or Decimal("0")
-                    return {
-                        "rank": rank,
+                    volume = self.decimal_value(row["volume"])
+                    results.append({
+                        "rank": start_rank + index,
                         "product_id": row["product_id"],
                         "product_name": row["product__name"],
                         "bills": row["bills"],
@@ -45735,11 +45758,8 @@ class AllInOneSalesReportView(BaseTokenView):
                         "volume": self.money(volume),
                         "percentage": self.percentage(volume, product_volume),
                         "avg_price": self.money(volume / qty) if qty else 0.0,
-                    }
-
-                data["product_wise"] = self.page_data(
-                    product_qs, request, "product_wise", selected, product_row
-                )
+                    })
+                data["product_wise"] = self.page_response(paginator, results)
 
             return Response({
                 "status": "success",
@@ -45748,31 +45768,35 @@ class AllInOneSalesReportView(BaseTokenView):
                     "start_date": start.isoformat(),
                     "end_date": end.isoformat(),
                     "section": selected,
-                    "warehouse_id": warehouse_id or None,
+                    "warehouse_id": warehouse_id,
                     "status": order_status or "all",
                 },
-                # Full date-range totals, not just current page totals.
                 "summary": {
                     "total_bills": total_bills,
                     "total_qty": total_qty,
-                    "total_volume": self.money(total_volume),
-                    "product_line_volume": self.money(product_volume),
-                    "volume_difference": self.money(total_volume - product_volume),
-                    "volumes_match": total_volume == product_volume,
+                    "total_volume": reported_total,
+                    "product_line_volume": reported_product,
+                    "volume_difference": self.money(
+                        self.decimal_value(reported_total)
+                        - self.decimal_value(reported_product)
+                    ),
+                    "volumes_match": reported_total == reported_product,
                 },
                 "data": data,
             }, status=status.HTTP_200_OK)
 
         except APIException as exc:
-            # Preserve DRF's proper pagination/validation status codes.
             return Response({
                 "status": "error",
                 "message": str(exc.detail),
             }, status=exc.status_code)
 
         except Exception:
-            logger.exception("All-in-one sales report failed")
+            # Real traceback appears in Django/Gunicorn logs.
+            # Do not expose internal errors or database details to browsers.
+            sales_report_logger.exception("AllInOneSalesReportView failed")
             return Response({
                 "status": "error",
-                "message": "An unexpected error occurred while fetching the report."
+                "message": "An unexpected error occurred while fetching the report.",
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        
