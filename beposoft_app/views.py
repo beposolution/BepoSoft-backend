@@ -21,7 +21,7 @@ from calendar import monthrange
 from django.db.models import Sum, Min, Max
 from django.http import Http404, JsonResponse
 from django.utils.dateparse import parse_date
-from django.db.models import Count, Q
+from django.db.models import Count, Q, BigIntegerField, Subquery
 from collections import Counter, defaultdict
 from rest_framework.parsers import MultiPartParser, FormParser, JSONParser
 import pandas as pd
@@ -40,6 +40,7 @@ import calendar
 from django.utils.timezone import localtime
 from django.core.validators import validate_email
 from django.core.exceptions import ValidationError
+from rest_framework.exceptions import APIException
 from .services.internal_mail_email import (
     parse_boolean,
     process_external_internal_mail,
@@ -45453,3 +45454,326 @@ class RackWiseProductOrderReportView(BaseTokenView):
                 },
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
+
+
+# new full report
+
+
+
+class AllInOneSalesReportView(BaseTokenView):
+    SECTIONS = (
+        "invoice_wise", "state_wise", "bdo_wise",
+        "customer_wise", "product_wise",
+    )
+
+    @staticmethod
+    def money(value):
+        return float(
+            Decimal(str(value or 0)).quantize(
+                Decimal("0.01"), rounding=ROUND_HALF_UP
+            )
+        )
+
+    @classmethod
+    def percentage(cls, volume, total):
+        if not total:
+            return 0.0
+        return cls.money(Decimal(str(volume)) * 100 / Decimal(str(total)))
+
+    @staticmethod
+    def page_data(queryset, request, section, selected_section, mapper):
+        paginator = StandardPagination()
+
+        # All sections have their own page number. For a single section,
+        # also accept the normal ?page=2 parameter.
+        paginator.page_query_param = (
+            "page" if selected_section != "all"
+            else f"{section}_page"
+        )
+
+        page = paginator.paginate_queryset(queryset, request)
+        start = paginator.page.start_index()
+
+        return {
+            "count": paginator.page.paginator.count,
+            "next": paginator.get_next_link(),
+            "previous": paginator.get_previous_link(),
+            "results": [
+                mapper(row, start + index)
+                for index, row in enumerate(page)
+            ],
+        }
+
+    def get(self, request):
+        try:
+            user, error_response = self.get_user_from_token(request)
+            if error_response:
+                return error_response
+
+            # Required parameters: do not query orders without both dates.
+            start_raw = request.query_params.get("start_date", "").strip()
+            end_raw = request.query_params.get("end_date", "").strip()
+            selected = request.query_params.get("section", "all").strip()
+
+            if not start_raw or not end_raw:
+                return Response({
+                    "status": "error",
+                    "message": "start_date and end_date are required."
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            try:
+                start = date.fromisoformat(start_raw)
+                end = date.fromisoformat(end_raw)
+                if start.isoformat() != start_raw or end.isoformat() != end_raw:
+                    raise ValueError
+            except ValueError:
+                return Response({
+                    "status": "error",
+                    "message": "Invalid date format. Use YYYY-MM-DD."
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            if start > end:
+                return Response({
+                    "status": "error",
+                    "message": "start_date cannot be greater than end_date."
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            if selected not in ("all", *self.SECTIONS):
+                return Response({
+                    "status": "error",
+                    "message": "Invalid section.",
+                    "allowed_sections": ["all", *self.SECTIONS],
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            # Order.order_date is a CharField; stored values must start
+            # with YYYY-MM-DD. Next-day exclusive bound includes ISO timestamps.
+            orders = Order.objects.filter(
+                order_date__gte=start.isoformat()
+            ).order_by()
+            if end == date.max:
+                orders = orders.filter(
+                    Q(order_date__lt=end.isoformat()) |
+                    Q(order_date__startswith=end.isoformat())
+                )
+            else:
+                orders = orders.filter(
+                    order_date__lt=(end + timedelta(days=1)).isoformat()
+                )
+
+            # Same CSO Bepocart exclusion as existing ProductSalesReportView.
+            if department == "cso":
+                orders = orders.exclude(
+                    Q(manage_staff__department_id__name__iexact="bepocart") |
+                    Q(family__name__iexact="bepocart")
+                )
+
+            # Optional exact status filter. By default includes all statuses
+            # (matching the existing state-wise report's order population).
+            order_status = request.query_params.get("status", "").strip()
+            if order_status:
+                orders = orders.filter(status__iexact=order_status)
+
+            # Optional branch filter (warehouse).
+            warehouse_id = request.query_params.get("warehouse_id", "").strip()
+            if warehouse_id:
+                try:
+                    warehouse_id = int(warehouse_id)
+                    if warehouse_id <= 0 or warehouse_id > 2147483647:
+                        raise ValueError
+                except ValueError:
+                    return Response({
+                        "status": "error",
+                        "message": "warehouse_id must be a positive integer."
+                    }, status=status.HTTP_400_BAD_REQUEST)
+                orders = orders.filter(warehouses_id=warehouse_id)
+
+            items = OrderItem.objects.filter(
+                order_id__in=orders.values("pk")
+            ).order_by()
+
+            # A correlated quantity subquery avoids joining Order to its
+            # items when summing Order.total_amount. No duplicate bill amounts.
+            order_qty = (
+                OrderItem.objects.filter(order_id=OuterRef("pk"))
+                .order_by()
+                .values("order_id")
+                .annotate(total_qty=Sum("quantity"))
+                .values("total_qty")[:1]
+            )
+
+            money_field = DecimalField(max_digits=24, decimal_places=2)
+            order_rows = orders.annotate(
+                bill_qty=Coalesce(
+                    Subquery(order_qty, output_field=BigIntegerField()),
+                    Value(0),
+                    output_field=BigIntegerField(),
+                ),
+                bill_volume=Cast("total_amount", money_field),
+            )
+
+            # Template formula: product volume = quantity x historical rate.
+            # No current selling price, tax, discount or shipping is added.
+            line_volume = ExpressionWrapper(
+                F("quantity") * F("rate"),
+                output_field=money_field,
+            )
+
+            order_summary = order_rows.aggregate(
+                bills=Count("pk"),
+                qty=Sum("bill_qty"),
+                volume=Sum("bill_volume"),
+            )
+            product_summary = items.aggregate(
+                volume=Sum(line_volume)
+            )
+
+            total_bills = order_summary["bills"]
+            total_qty = order_summary["qty"] or 0
+            total_volume = order_summary["volume"] or Decimal("0")
+            product_volume = product_summary["volume"] or Decimal("0")
+
+            data = {}
+
+            # A. Invoice-wise master: paginate whole invoices to keep their
+            # products together. Use items[].volume when displaying item rows.
+            if selected in ("all", "invoice_wise"):
+                invoice_qs = (
+                    order_rows.select_related("customer", "state", "manage_staff")
+                    .prefetch_related(
+                        Prefetch("items", queryset=OrderItem.objects
+                                 .select_related("product").order_by("pk"))
+                    )
+                    .order_by("-bill_volume", "pk")
+                )
+
+                def invoice_row(order, rank):
+                    return {
+                        "rank": rank,
+                        "order_id": order.pk,
+                        "invoice_no": order.invoice,
+                        "date": order.order_date,
+                        "customer_id": order.customer_id,
+                        "customer_name": order.customer.name,
+                        "state": order.state.name,
+                        "bdo_name": order.manage_staff.name,
+                        "status": order.status,
+                        "qty": order.bill_qty,
+                        "volume": self.money(order.bill_volume),
+                        "items": [
+                            {
+                                "product_id": item.product_id,
+                                "product_name": item.product.name,
+                                "qty": item.quantity,
+                                "price": self.money(item.rate),
+                                "volume": self.money(item.rate * item.quantity),
+                            }
+                            for item in order.items.all()
+                        ],
+                    }
+
+                data["invoice_wise"] = self.page_data(
+                    invoice_qs, request, "invoice_wise", selected, invoice_row
+                )
+
+            # B, C, D: State-wise, BDO-wise and Customer-wise.
+            # Aggregate Order only: one bill amount per order.
+            groups = {
+                "state_wise": ("state_id", "state__name", "state_name"),
+                "bdo_wise": ("manage_staff_id", "manage_staff__name", "bdo_name"),
+                "customer_wise": ("customer_id", "customer__name", "customer_name"),
+            }
+
+            for section, (id_field, name_field, label) in groups.items():
+                if selected not in ("all", section):
+                    continue
+
+                group_qs = (
+                    order_rows.values(id_field, name_field)
+                    .annotate(
+                        bills=Count("pk"),
+                        qty=Sum("bill_qty"),
+                        volume=Sum("bill_volume"),
+                    )
+                    .order_by("-volume", id_field)
+                )
+
+                def group_row(row, rank):
+                    return {
+                        "rank": rank,
+                        "id": row[id_field],
+                        label: row[name_field],
+                        "bills": row["bills"],
+                        "qty": row["qty"] or 0,
+                        "volume": self.money(row["volume"]),
+                        "percentage": self.percentage(row["volume"], total_volume),
+                    }
+
+                data[section] = self.page_data(
+                    group_qs, request, section, selected, group_row
+                )
+
+            # E. Product-wise: quantity descending, then volume, then ID.
+            if selected in ("all", "product_wise"):
+                product_qs = (
+                    items.values("product_id", "product__name")
+                    .annotate(
+                        bills=Count("order_id", distinct=True),
+                        qty=Sum("quantity"),
+                        volume=Sum(line_volume),
+                    )
+                    .order_by("-qty", "-volume", "product_id")
+                )
+
+                def product_row(row, rank):
+                    qty = row["qty"] or 0
+                    volume = row["volume"] or Decimal("0")
+                    return {
+                        "rank": rank,
+                        "product_id": row["product_id"],
+                        "product_name": row["product__name"],
+                        "bills": row["bills"],
+                        "qty": qty,
+                        "volume": self.money(volume),
+                        "percentage": self.percentage(volume, product_volume),
+                        "avg_price": self.money(volume / qty) if qty else 0.0,
+                    }
+
+                data["product_wise"] = self.page_data(
+                    product_qs, request, "product_wise", selected, product_row
+                )
+
+            return Response({
+                "status": "success",
+                "message": "All-in-one sales report fetched successfully.",
+                "filters": {
+                    "start_date": start.isoformat(),
+                    "end_date": end.isoformat(),
+                    "section": selected,
+                    "warehouse_id": warehouse_id or None,
+                    "status": order_status or "all",
+                },
+                # Full date-range totals, not just current page totals.
+                "summary": {
+                    "total_bills": total_bills,
+                    "total_qty": total_qty,
+                    "total_volume": self.money(total_volume),
+                    "product_line_volume": self.money(product_volume),
+                    "volume_difference": self.money(total_volume - product_volume),
+                    "volumes_match": total_volume == product_volume,
+                },
+                "data": data,
+            }, status=status.HTTP_200_OK)
+
+        except APIException as exc:
+            # Preserve DRF's proper pagination/validation status codes.
+            return Response({
+                "status": "error",
+                "message": str(exc.detail),
+            }, status=exc.status_code)
+
+        except Exception:
+            logger.exception("All-in-one sales report failed")
+            return Response({
+                "status": "error",
+                "message": "An unexpected error occurred while fetching the report."
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
