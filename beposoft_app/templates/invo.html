@@ -186,6 +186,134 @@
           page-break-after: auto;
         }
       }
+
+      /* Receipt and payment proof appendix */
+      #payment-details {
+        width: 210mm;
+        max-width: 100%;
+        padding: 20px;
+        margin: 24px auto 0;
+        border: 1px solid #000;
+        background: #fff;
+        box-sizing: border-box;
+      }
+
+      #payment-details h2 {
+        font-size: 18px;
+        margin: 0 0 8px;
+      }
+
+      #payment-details h3 {
+        font-size: 15px;
+        margin: 20px 0 10px;
+        break-after: avoid;
+        page-break-after: avoid;
+      }
+
+      .receipt-table {
+        width: 100%;
+        border-collapse: collapse;
+        margin-bottom: 16px;
+        font-size: 12px;
+      }
+
+      .receipt-table th,
+      .receipt-table td {
+        border: 1px solid #ccc;
+        padding: 8px;
+        text-align: left;
+        vertical-align: middle;
+        overflow-wrap: anywhere;
+      }
+
+      .receipt-table th {
+        background-color: #f2f2f2;
+      }
+
+      .receipt-table .amount-cell {
+        text-align: right;
+        white-space: nowrap;
+      }
+
+      .payment-image-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        align-items: flex-start;
+      }
+
+      .payment-image-card {
+        width: calc((100% - 12px) / 2);
+        border: 1px solid #ddd;
+        padding: 10px;
+        text-align: center;
+        box-sizing: border-box;
+        break-inside: avoid;
+        page-break-inside: avoid;
+      }
+
+      .payment-image-card img {
+        display: block;
+        width: auto;
+        height: auto;
+        max-width: 100%;
+        max-height: 115mm;
+        object-fit: contain;
+        margin: 0 auto 8px;
+      }
+
+      .payment-image-card figcaption {
+        font-size: 11px;
+        color: #444;
+      }
+
+      @page {
+        size: A4;
+        margin: 10mm;
+      }
+
+      @media print {
+        html, body {
+          width: auto;
+        }
+
+        #invoice {
+          width: 100% !important;
+        }
+
+        #payment-details {
+          width: 100%;
+          max-width: 100%;
+          margin: 0;
+          padding: 0;
+          border: none;
+          break-before: page;
+          page-break-before: always;
+        }
+
+        .receipt-table thead {
+          display: table-header-group;
+        }
+
+        .receipt-table tr {
+          break-inside: avoid;
+          page-break-inside: avoid;
+        }
+
+        /* Inline-block cards paginate more reliably than a flex grid. */
+        .payment-image-row {
+          display: block;
+          font-size: 0;
+        }
+
+        .payment-image-card {
+          display: inline-block;
+          width: 48%;
+          margin: 0 1% 10px;
+          vertical-align: top;
+          font-size: 12px;
+        }
+      }
     </style>
   </head>
   <body>
@@ -377,6 +505,65 @@
 
         <!-- Download Button -->
       </div>
+      <!-- Receipt details and payment proof: starts on a new printed page -->
+      <section id="payment-details">
+        <div class="text-center">
+          <h2>{{ order.company }}</h2>
+          <p class="mb-3">Invoice Number: <strong>{{ order.invoice }}</strong></p>
+        </div>
+
+        <h3>RECEIPT DETAILS</h3>
+        <table class="receipt-table">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>RECEIPT NO</th>
+              <th>DATE</th>
+              <th>BANK</th>
+              <th class="amount-cell">AMOUNT</th>
+              <th>CREATED BY</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for receipt in receipts %}
+            <tr>
+              <td>{{ forloop.counter }}</td>
+              <td>{{ receipt.payment_receipt|default:"-" }}</td>
+              <td>{{ receipt.received_at|date:"d-m-Y" }}</td>
+              <td>{{ receipt.bank.name|default:"-" }}</td>
+              <td class="amount-cell">₹{{ receipt.amount|floatformat:2 }}</td>
+              <td>{{ receipt.created_by.name|default:"-" }}</td>
+            </tr>
+            {% empty %}
+            <tr>
+              <td colspan="6" class="text-center text-muted">No receipts available</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+
+        <h3>PAYMENT IMAGES</h3>
+        <div class="payment-image-row">
+          {% for payment in payment_images %}
+            {% if payment.image %}
+              <figure class="payment-image-card">
+                <img src="{{ payment.image.url }}"
+                     alt="Payment proof {{ forloop.counter }}"
+                     loading="eager" />
+                <figcaption>
+                  Payment image {{ forloop.counter }}
+                  {% if payment.uploaded_at %}
+                    &middot; {{ payment.uploaded_at|date:"d-m-Y" }}
+                  {% endif %}
+                </figcaption>
+              </figure>
+            {% endif %}
+          {% empty %}
+            <p class="text-muted">No payment images available</p>
+          {% endfor %}
+        </div>
+      </section>
+
       <div class="button-container no-print">
         <button class="btn btn-primary" onclick="window.print()">
           Print Invoice
@@ -387,41 +574,8 @@
     <!-- Script -->
     <script>
       function downloadInvoice() {
-        const downloadBtn = document.getElementById("downloadBtn");
-        downloadBtn.style.display = "none";
-
-        const invoice = document.querySelector("#invoice");
-
-        html2canvas(invoice, {
-          scale: 2,
-          useCORS: true,
-          scrollY: -window.scrollY,
-        }).then((canvas) => {
-          const { jsPDF } = window.jspdf;
-          const pdf = new jsPDF("p", "mm", "a4");
-
-          const imgData = canvas.toDataURL("image/png");
-
-          const pageWidth = 210;
-          const pageHeight = 297;
-
-          const imgWidth = pageWidth;
-          const imgHeight = (canvas.height * imgWidth) / canvas.width;
-
-          if (imgHeight > pageHeight) {
-            const scaleRatio = pageHeight / imgHeight;
-            const scaledWidth = imgWidth * scaleRatio;
-            const scaledHeight = imgHeight * scaleRatio;
-            const marginX = (pageWidth - scaledWidth) / 2;
-
-            pdf.addImage(imgData, "PNG", marginX, 0, scaledWidth, scaledHeight);
-          } else {
-            pdf.addImage(imgData, "PNG", 0, 0, imgWidth, imgHeight);
-          }
-
-          pdf.save("invoice.pdf");
-          downloadBtn.style.display = "block";
-        });
+        // Use the browser's Print / Save as PDF dialog for every page.
+        window.print();
       }
     </script>
   </body>
