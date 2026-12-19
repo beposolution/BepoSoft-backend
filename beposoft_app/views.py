@@ -11732,14 +11732,23 @@ class StaffBasedCustomers(BaseTokenView):
 
 
 def GenerateInvoice(request, pk):
-    order = Order.objects.filter(pk=pk).first()
-    items = OrderItem.objects.filter(order=order)
+    order = get_object_or_404(Order, pk=pk)
+    items = OrderItem.objects.filter(order=order).select_related('product')
+
+    receipts = PaymentReceipt.objects.filter(
+        order=order
+    ).select_related('bank', 'created_by').order_by('received_at', 'id')
+
+    payment_images = OrderPaymentImages.objects.filter(
+        order=order
+    ).exclude(image='').order_by('uploaded_at', 'id')
     
     total_amount = Decimal('0.0')
     total_tax_amount = Decimal('0.0')
     total_discount = Decimal('0.0')
     net_amount_before_tax = Decimal('0.0')
     total_quantity = 0
+    exclude_price = Decimal("0.0")
 
     for item in items:
         tax_rate = Decimal(item.product.tax or 0)
@@ -11772,6 +11781,8 @@ def GenerateInvoice(request, pk):
 
     context = {
         "order": order,
+        "receipts": receipts,
+        "payment_images": payment_images,
         "items": items,
         "totalamount": total_amount,
         "total_tax_amount": total_tax_amount,
