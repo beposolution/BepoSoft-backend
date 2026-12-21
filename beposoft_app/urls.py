@@ -510,6 +510,7 @@ urlpatterns = [
 
     # company-wise banking
     path('api/finance/report/company/wise/<int:company_id>/', CompanyWiseFinanceReportAPIView.as_view()),
+    path('api/finance/report/company/all/', AllCompanyFinanceReportAPIView.as_view()),
 
     # family wise state sales report
     path("api/reports/state/wise/sales/", StateWiseSalesReportView.as_view()),
