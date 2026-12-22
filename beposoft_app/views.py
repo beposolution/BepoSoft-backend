@@ -41223,23 +41223,17 @@ class AllCompanyFinanceReportAPIView(BaseTokenView):
                     )
 
                     bank_details.append({
-
                         "id": bank.get("id"),
-
                         "name": bank.get("name"),
-
+                        "account_number": bank.get("account_number"),
                         "opening_balance": format_amount(
                             opening_balance
                         ),
-
                         "credit": format_amount(credit),
-
                         "debit": format_amount(debit),
-
                         "closing_balance": format_amount(
                             closing_balance
                         )
-
                     })
 
                     # COMPANY TOTALS
@@ -41254,29 +41248,21 @@ class AllCompanyFinanceReportAPIView(BaseTokenView):
                 # -------------------------------------
 
                 company_details.append({
-
                     "company_id": company.id,
-
                     "company_name": company.name,
-
                     "total_banks": len(bank_details),
-
                     "opening_balance": format_amount(
                         company_opening
                     ),
-
                     "credit": format_amount(
                         company_credit
                     ),
-
                     "debit": format_amount(
                         company_debit
                     ),
-
                     "closing_balance": format_amount(
                         company_closing
                     ),
-
                     "banks": bank_details
 
                 })
@@ -41296,35 +41282,22 @@ class AllCompanyFinanceReportAPIView(BaseTokenView):
             # -----------------------------------------
 
             return Response({
-
                 "status": "success",
-
                 "start_date": str(start_date),
-
                 "end_date": str(end_date),
-
                 "data": {
-
                     "total_companies": len(company_details),
-
                     "total_banks": total_banks,
-
                     "opening_balance": format_amount(
                         total_opening
                     ),
-
                     "credit": format_amount(total_credit),
-
                     "debit": format_amount(total_debit),
-
                     "closing_balance": format_amount(
                         total_closing
                     ),
-
                     "companies": company_details
-
                 }
-
             }, status=status.HTTP_200_OK)
 
         except Exception as e:
@@ -41335,11 +41308,8 @@ class AllCompanyFinanceReportAPIView(BaseTokenView):
             )
 
             return Response({
-
                 "status": "error",
-
                 "message": "An error occurred"
-
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
