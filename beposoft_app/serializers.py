@@ -2040,7 +2040,7 @@ class FinanaceReceiptSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Bank
-        fields = ['id', 'name', 'open_balance', 'payments', 'banks']
+        fields = ['id', 'name', 'account_number', 'open_balance', 'payments', 'banks']
 
     def get_payments(self, bank):
         from itertools import chain
