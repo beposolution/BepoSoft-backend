@@ -45744,6 +45744,7 @@ sales_report_logger = logging.getLogger(__name__)
 
 class AllInOneSalesReportView(BaseTokenView):
     SECTIONS = (
+        "family_wise",
         "invoice_wise",
         "state_wise",
         "bdo_wise",
@@ -45828,6 +45829,7 @@ class AllInOneSalesReportView(BaseTokenView):
                 "rank": start_rank + index,
                 "id": group_id,
                 name_key: row[name_field],
+                **({"family_id": group_id} if section == "family_wise" else {}),
                 "bills": row["bills"],
                 "qty": quantities.get(group_id, 0),
                 "volume": self.money(row["volume"]),
@@ -45921,6 +45923,21 @@ class AllInOneSalesReportView(BaseTokenView):
                     }, status=status.HTTP_400_BAD_REQUEST)
                 orders = orders.filter(warehouses_id=warehouse_id)
 
+            # Apply family filter before calculating any report or totals.
+            family_raw = request.query_params.get("family_id", "").strip()
+            family_id = None
+            if family_raw:
+                try:
+                    family_id = int(family_raw)
+                    if not 0 < family_id <= 2147483647:
+                        raise ValueError
+                except ValueError:
+                    return Response({
+                        "status": "error",
+                        "message": "family_id must be a positive integer.",
+                    }, status=status.HTTP_400_BAD_REQUEST)
+                orders = orders.filter(family_id=family_id)
+
             items = OrderItem.objects.filter(
                 order_id__in=orders.values("pk")
             ).order_by()
@@ -45950,7 +45967,7 @@ class AllInOneSalesReportView(BaseTokenView):
             # A. Invoice Wise: highest order total first.
             if selected in ("all", "invoice_wise"):
                 invoice_queryset = (
-                    orders.select_related("customer", "state", "manage_staff")
+                    orders.select_related("customer", "state", "manage_staff", "family")
                     .prefetch_related(
                         Prefetch(
                             "items",
@@ -45971,6 +45988,8 @@ class AllInOneSalesReportView(BaseTokenView):
                         "rank": first_rank + index,
                         "order_id": order.pk,
                         "invoice_no": order.invoice,
+                        "family_id": order.family_id,
+                        "family_name": order.family.name,
                         "date": order.order_date,
                         "customer_id": order.customer_id,
                         "customer_name": order.customer.name,
@@ -45994,6 +46013,7 @@ class AllInOneSalesReportView(BaseTokenView):
 
             # B/C/D: highest invoice volume first.
             groups = {
+                "family_wise": ("family_id", "family__name", "family_name"),
                 "state_wise": ("state_id", "state__name", "state_name"),
                 "bdo_wise": (
                     "manage_staff_id", "manage_staff__name", "bdo_name"
@@ -46048,6 +46068,7 @@ class AllInOneSalesReportView(BaseTokenView):
                     "end_date": end.isoformat(),
                     "section": selected,
                     "warehouse_id": warehouse_id,
+                    "family_id": family_id,
                     "status": order_status or "all",
                 },
                 "summary": {
@@ -46078,4 +46099,3 @@ class AllInOneSalesReportView(BaseTokenView):
                 "status": "error",
                 "message": "An unexpected error occurred while fetching the report.",
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-        
