@@ -524,6 +524,9 @@ urlpatterns = [
     # new full report
     path("api/reports/sales/all-in-one/", AllInOneSalesReportView.as_view()),
 
+    # date wise grv report
+    path("api/daily/return/summary/", DailyReturnSummaryView.as_view()),
+
     # mail box
     path("api/internal/mails/", InternalMailView.as_view(), name="internal-mails"),
     path("api/internal/mails/<int:pk>/", InternalMailDetailView.as_view(), name="internal-mail-detail"),

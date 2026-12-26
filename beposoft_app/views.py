@@ -46099,3 +46099,464 @@ class AllInOneSalesReportView(BaseTokenView):
                 "status": "error",
                 "message": "An unexpected error occurred while fetching the report.",
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+class DailyReturnSummaryView(BaseTokenView):
+
+    def get(self, request):
+        try:
+            user, error_response = self.get_user_from_token(request)
+
+            if error_response:
+                return error_response
+
+            start_date = request.GET.get("start_date", "").strip()
+            end_date = request.GET.get("end_date", "").strip()
+
+            # -------------------------------------------------
+            # Empty response before selecting date range
+            # -------------------------------------------------
+
+            if not start_date or not end_date:
+                return Response({
+                    "status": "success",
+                    "message": "Please select start_date and end_date.",
+                    "date_selected": False,
+                    "data": {
+                        "summary": {
+                            "total_bills_returned": 0,
+                            "total_qty": 0,
+                            "total_value": 0,
+                            "refund_paid": 0,
+                            "exchange_value": 0
+                        },
+                        "product_wise_return": [],
+                        "reason_wise_return": [],
+                        "condition_action_wise": [],
+                        "top_return_product": None
+                    }
+                }, status=status.HTTP_200_OK)
+
+            # -------------------------------------------------
+            # Validate date range
+            # -------------------------------------------------
+
+            try:
+                parsed_start_date = datetime.strptime(
+                    start_date, "%Y-%m-%d"
+                ).date()
+
+                parsed_end_date = datetime.strptime(
+                    end_date, "%Y-%m-%d"
+                ).date()
+
+            except ValueError:
+                return Response({
+                    "status": "error",
+                    "message": "Invalid date format. Use YYYY-MM-DD."
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            if parsed_start_date > parsed_end_date:
+                return Response({
+                    "status": "error",
+                    "message": "start_date cannot be greater than end_date."
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            # -------------------------------------------------
+            # Fetch GRV records only after date selection
+            # -------------------------------------------------
+
+            grv_queryset = GRVModel.objects.filter(
+                date__range=[
+                    parsed_start_date,
+                    parsed_end_date
+                ],
+                status__iexact="approved"
+            ).values(
+                "id",
+                "order_id",
+                "product",
+                "product_id_id",
+                "product_id__name",
+                "quantity",
+                "price",
+                "returnreason",
+                "remark"
+            ).order_by("id")
+
+            ZERO = Decimal("0.00")
+
+            def money(value):
+                return float(
+                    Decimal(value).quantize(
+                        Decimal("0.01"),
+                        rounding=ROUND_HALF_UP
+                    )
+                )
+
+            # -------------------------------------------------
+            # A. TOTAL RETURN SUMMARY
+            # -------------------------------------------------
+
+            returned_orders = set()
+
+            total_qty = 0
+            total_value = ZERO
+            refund_paid = ZERO
+            exchange_value = ZERO
+
+            # -------------------------------------------------
+            # B. PRODUCT WISE RETURN
+            # -------------------------------------------------
+
+            product_summary = defaultdict(lambda: {
+                "product_id": None,
+                "product_name": "",
+                "qty_returned": 0,
+                "value": ZERO,
+                "reasons": defaultdict(int)
+            })
+
+            # -------------------------------------------------
+            # C. REASON WISE RETURN
+            # Based on existing GRVModel choices
+            # -------------------------------------------------
+
+            reason_summary = {
+                "damaged": {
+                    "reason": "damaged",
+                    "reason_name": "Damage",
+                    "qty": 0,
+                    "value": ZERO
+                },
+                "partially_damaged": {
+                    "reason": "partially_damaged",
+                    "reason_name": "Partially Damaged",
+                    "qty": 0,
+                    "value": ZERO
+                },
+                "usable": {
+                    "reason": "usable",
+                    "reason_name": "Usable",
+                    "qty": 0,
+                    "value": ZERO
+                },
+                "other": {
+                    "reason": "other",
+                    "reason_name": "Other",
+                    "qty": 0,
+                    "value": ZERO
+                }
+            }
+
+            # -------------------------------------------------
+            # D. CONDITION & ACTION WISE
+            # -------------------------------------------------
+
+            condition_summary = {
+                "usable": {
+                    "code": "A",
+                    "condition_action": "Good / Restock",
+                    "qty": 0,
+                    "value": ZERO,
+                    "next_step": "Add back to stock"
+                },
+                "partially_damaged": {
+                    "code": "B",
+                    "condition_action": "Repair",
+                    "qty": 0,
+                    "value": ZERO,
+                    "next_step": "Send to repair"
+                },
+                "damaged": {
+                    "code": "C",
+                    "condition_action": "Damage / Scrap",
+                    "qty": 0,
+                    "value": ZERO,
+                    "next_step": "Scrap box - Do not sell"
+                },
+                "exchange": {
+                    "code": "D",
+                    "condition_action": "Exchange Given",
+                    "qty": 0,
+                    "value": ZERO,
+                    "next_step": "New product issued"
+                },
+                "refund": {
+                    "code": "E",
+                    "condition_action": "Refund Paid",
+                    "qty": 0,
+                    "value": ZERO,
+                    "next_step": "Cash / UPI refund"
+                }
+            }
+
+            # -------------------------------------------------
+            # Process GRV records
+            # -------------------------------------------------
+
+            for grv in grv_queryset.iterator(chunk_size=2000):
+
+                quantity = int(grv["quantity"] or 0)
+
+                price = Decimal(
+                    str(grv["price"] or 0)
+                )
+
+                return_value = price * quantity
+
+                product_id = grv["product_id_id"]
+
+                product_name = (
+                    grv["product_id__name"]
+                    or grv["product"]
+                    or "Unknown Product"
+                )
+
+                return_reason = (
+                    grv["returnreason"] or "other"
+                ).strip().lower()
+
+                remark = (
+                    grv["remark"] or ""
+                ).strip().lower()
+
+                # ---------------------------------------------
+                # A. Total summary
+                # ---------------------------------------------
+
+                returned_orders.add(grv["order_id"])
+
+                total_qty += quantity
+                total_value += return_value
+
+                if remark == "refund":
+                    refund_paid += return_value
+
+                if remark == "exchange":
+                    exchange_value += return_value
+
+                # ---------------------------------------------
+                # B. Product wise summary
+                # ---------------------------------------------
+
+                if product_id is not None:
+                    product_key = ("id", product_id)
+                else:
+                    product_key = (
+                        "name",
+                        product_name.strip().lower()
+                    )
+
+                product_data = product_summary[product_key]
+
+                product_data["product_id"] = product_id
+                product_data["product_name"] = product_name
+                product_data["qty_returned"] += quantity
+                product_data["value"] += return_value
+
+                product_data["reasons"][return_reason] += quantity
+
+                # ---------------------------------------------
+                # C. Reason wise summary
+                # ---------------------------------------------
+
+                reason_key = (
+                    return_reason
+                    if return_reason in reason_summary
+                    else "other"
+                )
+
+                reason_summary[reason_key]["qty"] += quantity
+                reason_summary[reason_key]["value"] += return_value
+
+                # ---------------------------------------------
+                # D. Product condition
+                # ---------------------------------------------
+
+                if return_reason in [
+                    "usable",
+                    "partially_damaged",
+                    "damaged"
+                ]:
+                    condition_summary[return_reason]["qty"] += quantity
+
+                    condition_summary[return_reason]["value"] += (
+                        return_value
+                    )
+
+                # Exchange action
+
+                if remark == "exchange":
+                    condition_summary["exchange"]["qty"] += quantity
+
+                    condition_summary["exchange"]["value"] += (
+                        return_value
+                    )
+
+                # Refund action
+
+                if remark == "refund":
+                    condition_summary["refund"]["qty"] += quantity
+
+                    condition_summary["refund"]["value"] += (
+                        return_value
+                    )
+
+            # -------------------------------------------------
+            # Prepare total summary response
+            # -------------------------------------------------
+
+            summary = {
+                "total_bills_returned": len(returned_orders),
+                "total_qty": total_qty,
+                "total_value": money(total_value),
+                "refund_paid": money(refund_paid),
+                "exchange_value": money(exchange_value)
+            }
+
+            # -------------------------------------------------
+            # Prepare product wise response
+            # -------------------------------------------------
+
+            product_wise_return = []
+
+            sorted_products = sorted(
+                product_summary.values(),
+                key=lambda item: (
+                    -item["qty_returned"],
+                    -item["value"],
+                    item["product_name"].lower()
+                )
+            )
+
+            for item in sorted_products:
+
+                percentage = (
+                    Decimal(item["qty_returned"])
+                    / Decimal(total_qty)
+                    * Decimal("100")
+                    if total_qty > 0
+                    else ZERO
+                )
+
+                product_wise_return.append({
+                    "product_id": item["product_id"],
+                    "product_name": item["product_name"],
+                    "qty_returned": item["qty_returned"],
+                    "value": money(item["value"]),
+                    "percentage_of_total": money(percentage)
+                })
+
+            product_wise_total = {
+                "qty_returned": total_qty,
+                "value": money(total_value),
+                "percentage_of_total": (
+                    100.00 if total_qty > 0 else 0.00
+                )
+            }
+
+            # -------------------------------------------------
+            # Prepare reason wise response
+            # -------------------------------------------------
+
+            reason_wise_return = []
+
+            for item in reason_summary.values():
+                reason_wise_return.append({
+                    "reason": item["reason"],
+                    "reason_name": item["reason_name"],
+                    "qty": item["qty"],
+                    "value": money(item["value"])
+                })
+
+            reason_wise_total = {
+                "qty": total_qty,
+                "value": money(total_value)
+            }
+
+            # -------------------------------------------------
+            # Prepare condition and action wise response
+            # -------------------------------------------------
+
+            condition_action_wise = []
+
+            for item in condition_summary.values():
+                condition_action_wise.append({
+                    "code": item["code"],
+                    "condition_action": item["condition_action"],
+                    "qty": item["qty"],
+                    "value": money(item["value"]),
+                    "next_step": item["next_step"]
+                })
+
+            # -------------------------------------------------
+            # E. TOP RETURN PRODUCT
+            # -------------------------------------------------
+
+            top_return_product = None
+
+            if sorted_products:
+
+                top_product = sorted_products[0]
+
+                top_reason = None
+
+                if top_product["reasons"]:
+                    top_reason = sorted(
+                        top_product["reasons"].items(),
+                        key=lambda item: (-item[1], item[0])
+                    )[0][0]
+
+                top_reason_name = (
+                    reason_summary.get(
+                        top_reason,
+                        reason_summary["other"]
+                    )["reason_name"]
+                    if top_reason
+                    else None
+                )
+
+                top_return_product = {
+                    "product_id": top_product["product_id"],
+                    "product_name": top_product["product_name"],
+                    "qty": top_product["qty_returned"],
+                    "value": money(top_product["value"]),
+                    "reason": top_reason,
+                    "reason_name": top_reason_name,
+                    "reason_qty": (
+                        top_product["reasons"].get(top_reason, 0)
+                    )
+                }
+
+            # -------------------------------------------------
+            # Final response
+            # -------------------------------------------------
+
+            return Response({
+                "status": "success",
+                "message": "Return summary fetched successfully.",
+                "date_selected": True,
+                "start_date": parsed_start_date.isoformat(),
+                "end_date": parsed_end_date.isoformat(),
+                "prepared_by": user.name,
+                "data": {
+                    "summary": summary,
+                    "product_wise_return": product_wise_return,
+                    "product_wise_total": product_wise_total,
+                    "reason_wise_return": reason_wise_return,
+                    "reason_wise_total": reason_wise_total,
+                    "condition_action_wise": condition_action_wise,
+                    "top_return_product": top_return_product
+                }
+            }, status=status.HTTP_200_OK)
+
+        except Exception:
+            logger.exception(
+                "Error while fetching daily return summary."
+            )
+
+            return Response({
+                "status": "error",
+                "message": "An error occurred while fetching return summary."
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
