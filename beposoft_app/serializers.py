@@ -5766,3 +5766,102 @@ class InternationalPurchaseUpdateSerializer(InternationalPurchaseSerializer):
             instance._prefetched_objects_cache = {}
 
         return instance
+
+
+# customer data serializers
+class CustomerShippingAddressSerializer(serializers.ModelSerializer):
+    state_name = serializers.CharField(
+        source="state.name",
+        read_only=True,
+        default=None
+    )
+
+    created_user_name = serializers.CharField(
+        source="created_user.name",
+        read_only=True,
+        default=None
+    )
+
+    class Meta:
+        model = Shipping
+        fields = [
+            "id",
+            "created_user",
+            "created_user_name",
+            "customer",
+            "name",
+            "address",
+            "zipcode",
+            "city",
+            "state",
+            "state_name",
+            "country",
+            "phone",
+            "alt_phone",
+            "email",
+        ]
+
+
+class CustomerWithShippingAddressSerializer(serializers.ModelSerializer):
+    state_name = serializers.CharField(
+        source="state.name",
+        read_only=True,
+        default=None
+    )
+
+    manager_name = serializers.CharField(
+        source="manager.name",
+        read_only=True,
+        default=None
+    )
+
+    family_name = serializers.CharField(
+        source="family.name",
+        read_only=True,
+        default=None
+    )
+
+    customer_type_name = serializers.CharField(
+        source="customer_type.type_name",
+        read_only=True,
+        default=None
+    )
+
+    shipping_addresses = CustomerShippingAddressSerializer(
+        source="shipping_set",
+        many=True,
+        read_only=True
+    )
+
+    shipping_address_count = serializers.SerializerMethodField()
+
+    def get_shipping_address_count(self, obj):
+        return len(obj.shipping_set.all())
+
+    class Meta:
+        model = Customers
+        fields = [
+            "id",
+            "gst",
+            "name",
+            "manager",
+            "manager_name",
+            "phone",
+            "alt_phone",
+            "email",
+            "address",
+            "zip_code",
+            "city",
+            "state",
+            "state_name",
+            "comment",
+            "created_at",
+            "customer_status",
+            "family",
+            "family_name",
+            "customer_type",
+            "customer_type_name",
+            "gst_confirm",
+            "shipping_address_count",
+            "shipping_addresses",
+        ]

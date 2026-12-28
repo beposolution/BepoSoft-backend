@@ -41,7 +41,7 @@ import calendar
 from django.utils.timezone import localtime
 from django.core.validators import validate_email
 from django.core.exceptions import ValidationError
-from rest_framework.exceptions import APIException
+from rest_framework.exceptions import APIException, NotFound
 from .services.internal_mail_email import (
     parse_boolean,
     process_external_internal_mail,
@@ -46560,3 +46560,148 @@ class DailyReturnSummaryView(BaseTokenView):
                 "status": "error",
                 "message": "An error occurred while fetching return summary."
             }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+
+# customer data
+
+
+class CustomerWithShippingAddressView(BaseTokenView):
+
+    def get(self, request):
+        try:
+            # Validate user from token
+            auth_user, error_response = self.get_user_from_token(request)
+
+            if error_response:
+                return error_response
+
+            # Get filter parameters
+            state = request.GET.get("state", "").strip()
+            manager = request.GET.get("manager", "").strip()
+            customer_type = request.GET.get("customer_type", "").strip()
+            family = request.GET.get("family", "").strip()
+
+            # Get search parameter
+            search = request.GET.get("search", "").strip()
+
+            # Validate filter IDs
+            filters = {
+                "state": state,
+                "manager": manager,
+                "customer_type": customer_type,
+                "family": family,
+            }
+
+            for field, value in filters.items():
+                if value:
+                    try:
+                        if int(value) <= 0:
+                            raise ValueError
+                    except ValueError:
+                        return Response(
+                            {
+                                "status": "error",
+                                "message": f"Invalid {field} ID.",
+                            },
+                            status=status.HTTP_400_BAD_REQUEST
+                        )
+
+            # Optimize shipping address queryset
+            shipping_queryset = Shipping.objects.select_related(
+                "state",
+                "created_user"
+            ).order_by("-id")
+
+            # Customer queryset
+            customers = Customers.objects.select_related(
+                "state",
+                "manager",
+                "customer_type",
+                "family"
+            ).prefetch_related(
+                Prefetch(
+                    "shipping_set",
+                    queryset=shipping_queryset
+                )
+            ).all().order_by("-id")
+
+            # Filter by state
+            if state:
+                customers = customers.filter(
+                    state_id=int(state)
+                )
+
+            # Filter by manager
+            if manager:
+                customers = customers.filter(
+                    manager_id=int(manager)
+                )
+
+            # Filter by customer type
+            if customer_type:
+                customers = customers.filter(
+                    customer_type_id=int(customer_type)
+                )
+
+            # Filter by family
+            if family:
+                customers = customers.filter(
+                    family_id=int(family)
+                )
+
+            # Search by customer name, phone or email
+            if search:
+                customers = customers.filter(
+                    Q(name__icontains=search) |
+                    Q(phone__icontains=search) |
+                    Q(alt_phone__icontains=search) |
+                    Q(email__icontains=search)
+                )
+
+            # Apply existing standard pagination
+            paginator = StandardPagination()
+
+            paginated_customers = paginator.paginate_queryset(
+                customers,
+                request,
+                view=self
+            )
+
+            # Serialize paginated customer data
+            serializer = CustomerWithShippingAddressSerializer(
+                paginated_customers,
+                many=True,
+                context={"request": request}
+            )
+
+            # Return paginated response
+            return paginator.get_paginated_response(
+                serializer.data
+            )
+
+        except NotFound as e:
+            return Response(
+                {
+                    "status": "error",
+                    "message": str(e.detail),
+                },
+                status=status.HTTP_404_NOT_FOUND
+            )
+
+        except Exception as e:
+            logger.exception(
+                "Error fetching customers with shipping addresses: %s",
+                str(e)
+            )
+
+            return Response(
+                {
+                    "status": "error",
+                    "message": (
+                        "An error occurred while fetching "
+                        "customers and shipping addresses."
+                    ),
+                },
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR
+            )
