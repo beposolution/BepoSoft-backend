@@ -46598,6 +46598,7 @@ class CustomerWithShippingAddressView(BaseTokenView):
                     try:
                         if int(value) <= 0:
                             raise ValueError
+
                     except ValueError:
                         return Response(
                             {
@@ -46617,8 +46618,8 @@ class CustomerWithShippingAddressView(BaseTokenView):
             customers = Customers.objects.select_related(
                 "state",
                 "manager",
-                "customer_type",
-                "family"
+                "manager__family",
+                "customer_type"
             ).prefetch_related(
                 Prefetch(
                     "shipping_set",
@@ -46644,10 +46645,10 @@ class CustomerWithShippingAddressView(BaseTokenView):
                     customer_type_id=int(customer_type)
                 )
 
-            # Filter by family
+            # Filter by manager's family from User model
             if family:
                 customers = customers.filter(
-                    family_id=int(family)
+                    manager__family_id=int(family)
                 )
 
             # Search by customer name, phone or email

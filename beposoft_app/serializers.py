@@ -5803,6 +5803,7 @@ class CustomerShippingAddressSerializer(serializers.ModelSerializer):
 
 
 class CustomerWithShippingAddressSerializer(serializers.ModelSerializer):
+
     state_name = serializers.CharField(
         source="state.name",
         read_only=True,
@@ -5815,8 +5816,16 @@ class CustomerWithShippingAddressSerializer(serializers.ModelSerializer):
         default=None
     )
 
+    # Get family ID from User model
+    family = serializers.IntegerField(
+        source="manager.family_id",
+        read_only=True,
+        default=None
+    )
+
+    # Get family name from User model
     family_name = serializers.CharField(
-        source="family.name",
+        source="manager.family.name",
         read_only=True,
         default=None
     )
