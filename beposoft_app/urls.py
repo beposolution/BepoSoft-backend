@@ -527,6 +527,9 @@ urlpatterns = [
     # date wise grv report
     path("api/daily/return/summary/", DailyReturnSummaryView.as_view()),
 
+    # customer data
+    path("api/customers/shipping/addresses/", CustomerWithShippingAddressView.as_view()),
+
     # mail box
     path("api/internal/mails/", InternalMailView.as_view(), name="internal-mails"),
     path("api/internal/mails/<int:pk>/", InternalMailDetailView.as_view(), name="internal-mail-detail"),
