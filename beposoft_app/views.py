@@ -46955,7 +46955,7 @@ class BDMTerritorySalesReportView(BaseTokenView):
             )
 
             if auth_department not in [
-                "ADMIN", "CEO", "COO", "BDM", "BDO", "CMO"
+                "ADMIN", "CEO", "COO", "BDM", "BDO", "CMO", "Accounts / Accounting", "IT"
             ]:
                 return Response({
                     "status": "error",
