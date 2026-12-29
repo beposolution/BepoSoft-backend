@@ -46706,3 +46706,821 @@ class CustomerWithShippingAddressView(BaseTokenView):
                 },
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR
             )
+
+
+# BDM Territory-wise Sales Report GET API
+
+class BDMTerritorySalesReportView(BaseTokenView):
+
+    TERRITORIES = [
+        {
+            "id": 1,
+            "name": "BDM-1",
+            "zone": "WEST + NORTH-EAST",
+            "color": "#C00000",
+            "gsdp": 92.5,
+            "market_share": 24.7,
+            "states": [
+                ("Maharashtra", 51.0),
+                ("Telangana", 18.0),
+                ("Haryana", 13.5),
+                ("Assam", 6.0),
+                ("Uttarakhand", 4.0),
+            ],
+        },
+        {
+            "id": 2,
+            "name": "BDM-2",
+            "zone": "SOUTH + NORTH + CENTRAL",
+            "color": "#ED7D31",
+            "gsdp": 96.0,
+            "market_share": 25.6,
+            "states": [
+                ("Tamil Nadu", 35.3),
+                ("Rajasthan", 18.8),
+                ("Madhya Pradesh", 16.7),
+                ("Bihar", 11.1),
+                ("Punjab", 8.0),
+                ("Goa", 1.1),
+                ("Arunachal Pradesh", None),
+                ("Manipur", None),
+                ("Meghalaya", None),
+                ("Mizoram", None),
+                ("Nagaland", None),
+                ("Sikkim", None),
+                ("Tripura", None),
+            ],
+        },
+        {
+            "id": 3,
+            "name": "BDM-3",
+            "zone": "SOUTH + EAST + NORTH",
+            "color": "#107C41",
+            "gsdp": 91.7,
+            "market_share": 24.5,
+            "states": [
+                ("Karnataka", 32.8),
+                ("West Bengal", 19.9),
+                ("Andhra Pradesh", 17.6),
+                ("Delhi", 12.5),
+                ("Chhattisgarh", 6.0),
+                ("Jammu and Kashmir", 2.9),
+            ],
+        },
+        {
+            "id": 4,
+            "name": "BDM-4",
+            "zone": "NORTH + WEST + SOUTH",
+            "color": "#7030A0",
+            "gsdp": 94.6,
+            "market_share": 25.2,
+            "states": [
+                ("Uttar Pradesh", 31.0),
+                ("Gujarat", 29.8),
+                ("Kerala", 14.3),
+                ("Odisha", 9.0),
+                ("Jharkhand", 5.0),
+                ("Himachal Pradesh", 2.5),
+                ("Chandigarh", None),
+                ("Puducherry", None),
+                ("Lakshadweep", None),
+                ("Ladakh", None),
+                ("Andaman and Nicobar Islands", None),
+                ("Dadra and Nagar Haveli and Daman and Diu", None),
+            ],
+        },
+    ]
+
+    STATE_ALIASES = {
+        "orissa": "odisha",
+        "uttaranchal": "uttarakhand",
+        "pondicherry": "puducherry",
+        "new delhi": "delhi",
+        "nct of delhi": "delhi",
+        "j&k": "jammu and kashmir",
+        "jammu & kashmir": "jammu and kashmir",
+        "chattisgarh": "chhattisgarh",
+        "tamilnadu": "tamil nadu",
+        "andaman & nicobar islands": "andaman and nicobar islands",
+        "daman and diu": "dadra and nagar haveli and daman and diu",
+        "dadra and nagar haveli": "dadra and nagar haveli and daman and diu",
+    }
+
+    EXCLUDED_STATUSES = [
+        "Pending",
+        "Cancelled",
+        "Rejected",
+        "Invoice Rejected",
+        "Refunded",
+        "Return",
+        "Return From Delivery",
+        "Waiting For Confirmation",
+        "Order Request by Warehouse",
+        "Pre Booked",
+    ]
+
+    @classmethod
+    def normalize_state(cls, name):
+        name = " ".join((name or "").strip().lower().split())
+        return cls.STATE_ALIASES.get(name, name)
+
+    @staticmethod
+    def money(value):
+        return Decimal(str(value or 0)).quantize(
+            Decimal("0.01"),
+            rounding=ROUND_HALF_UP
+        )
+
+    @staticmethod
+    def percentage(value, total):
+        if not total:
+            return 0.0
+
+        return round(float(value / total * 100), 2)
+
+    @staticmethod
+    def empty_summary():
+        return {
+            "total_orders": 0,
+            "total_sales": Decimal("0.00"),
+            "total_quantity": 0,
+        }
+
+    @staticmethod
+    def add_summary(target, source):
+        target["total_orders"] += source["total_orders"]
+        target["total_sales"] += source["total_sales"]
+        target["total_quantity"] += source["total_quantity"]
+
+    @staticmethod
+    def serialize_summary(summary):
+        return {
+            "total_orders": summary["total_orders"],
+            "total_sales": float(summary["total_sales"]),
+            "total_quantity": summary["total_quantity"],
+        }
+
+    def get(self, request):
+
+        try:
+            # -------------------------------------------
+            # AUTHENTICATION
+            # -------------------------------------------
+            auth_user, error_response = self.get_user_from_token(
+                request
+            )
+
+            if error_response:
+                return error_response
+
+            # -------------------------------------------
+            # FILTER PARAMETERS
+            # -------------------------------------------
+            start_date = request.GET.get("start_date", "").strip()
+            end_date = request.GET.get("end_date", "").strip()
+            family_id = request.GET.get("family_id", "").strip()
+            territory_id = request.GET.get("territory_id", "").strip()
+            state_id = request.GET.get("state_id", "").strip()
+            staff_id = request.GET.get("staff_id", "").strip()
+            department = request.GET.get(
+                "department", ""
+            ).strip().upper()
+
+            # -------------------------------------------
+            # VALIDATION
+            # -------------------------------------------
+            try:
+                parsed_start = (
+                    parse_date(start_date) if start_date else None
+                )
+                parsed_end = (
+                    parse_date(end_date) if end_date else None
+                )
+            except ValueError:
+                parsed_start = None
+                parsed_end = None
+
+            if (
+                (start_date and not parsed_start)
+                or (end_date and not parsed_end)
+            ):
+                return Response({
+                    "status": "error",
+                    "message": "Date format must be YYYY-MM-DD."
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            if (
+                parsed_start and parsed_end
+                and parsed_start > parsed_end
+            ):
+                return Response({
+                    "status": "error",
+                    "message": "Start date cannot exceed end date."
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            for field_name, field_value in [
+                ("family_id", family_id),
+                ("territory_id", territory_id),
+                ("state_id", state_id),
+                ("staff_id", staff_id),
+            ]:
+                if field_value and (
+                    not field_value.isascii()
+                    or not field_value.isdigit()
+                    or int(field_value) <= 0
+                ):
+                    return Response({
+                        "status": "error",
+                        "message": f"Invalid {field_name}."
+                    }, status=status.HTTP_400_BAD_REQUEST)
+
+            if territory_id and int(territory_id) not in [1, 2, 3, 4]:
+                return Response({
+                    "status": "error",
+                    "message": "Invalid territory ID."
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            if department and department not in ["BDM", "BDO"]:
+                return Response({
+                    "status": "error",
+                    "message": "Department must be BDM or BDO."
+                }, status=status.HTTP_400_BAD_REQUEST)
+
+            # -------------------------------------------
+            # ROLE-BASED ACCESS
+            # -------------------------------------------
+            auth_department = (
+                auth_user.department_id.name.strip().upper()
+                if auth_user.department_id else ""
+            )
+
+            if auth_department not in [
+                "ADMIN", "CEO", "COO", "BDM", "BDO", "CMO"
+            ]:
+                return Response({
+                    "status": "error",
+                    "message": "Permission denied."
+                }, status=status.HTTP_403_FORBIDDEN)
+
+            # -------------------------------------------
+            # BASE ORDER QUERY
+            # -------------------------------------------
+            orders = Order.objects.filter(
+                manage_staff__department_id__name__in=[
+                    "BDM", "BDO"
+                ]
+            ).exclude(
+                status__in=self.EXCLUDED_STATUSES
+            ).exclude(
+                payment_status__iexact="VOIDED"
+            ).exclude(
+                family__name__iexact="bepocart"
+            )
+
+            # BDO can view own sales only.
+            if auth_department == "BDO":
+                orders = orders.filter(manage_staff=auth_user)
+
+            # BDM can view own family and allocated states.
+            elif auth_department == "BDM":
+                if not auth_user.family_id:
+                    orders = orders.none()
+                else:
+                    orders = orders.filter(
+                        family_id=auth_user.family_id,
+                        state_id__in=auth_user.allocated_states.values(
+                            "id"
+                        )
+                    )
+
+            # -------------------------------------------
+            # APPLY FILTERS
+            # -------------------------------------------
+            if parsed_start:
+                orders = orders.filter(
+                    order_date__gte=parsed_start.isoformat()
+                )
+
+            if parsed_end:
+                orders = orders.filter(
+                    order_date__lte=parsed_end.isoformat()
+                )
+
+            if family_id:
+                orders = orders.filter(
+                    family_id=int(family_id)
+                )
+
+            if state_id:
+                orders = orders.filter(
+                    state_id=int(state_id)
+                )
+
+            if staff_id:
+                orders = orders.filter(
+                    manage_staff_id=int(staff_id)
+                )
+
+            if department:
+                orders = orders.filter(
+                    manage_staff__department_id__name__iexact=department
+                )
+
+            # -------------------------------------------
+            # STATE MASTER DATA
+            # -------------------------------------------
+            state_master = list(
+                State.objects.values("id", "name")
+            )
+
+            state_lookup = defaultdict(list)
+
+            for state in state_master:
+                normalized_name = self.normalize_state(
+                    state["name"]
+                )
+
+                state_lookup[normalized_name].append(
+                    state["id"]
+                )
+
+            selected_state_name = None
+
+            if state_id:
+                selected_state = next(
+                    (
+                        state for state in state_master
+                        if state["id"] == int(state_id)
+                    ),
+                    None
+                )
+
+                if not selected_state:
+                    return Response({
+                        "status": "error",
+                        "message": "State not found."
+                    }, status=status.HTTP_404_NOT_FOUND)
+
+                selected_state_name = self.normalize_state(
+                    selected_state["name"]
+                )
+
+            # -------------------------------------------
+            # TERRITORY MAPPING
+            # -------------------------------------------
+            state_territory_map = {}
+
+            for territory in self.TERRITORIES:
+                for state_name, gsdp in territory["states"]:
+                    normalized_name = self.normalize_state(
+                        state_name
+                    )
+
+                    state_territory_map[normalized_name] = (
+                        territory["id"]
+                    )
+
+            # -------------------------------------------
+            # TERRITORY FILTER
+            # -------------------------------------------
+            if territory_id:
+                allowed_state_ids = []
+
+                for state_name, mapped_id in (
+                    state_territory_map.items()
+                ):
+                    if mapped_id == int(territory_id):
+                        allowed_state_ids.extend(
+                            state_lookup.get(state_name, [])
+                        )
+
+                orders = orders.filter(
+                    state_id__in=allowed_state_ids
+                )
+
+            # -------------------------------------------
+            # ORDER COUNT AND SALES AMOUNT
+            # -------------------------------------------
+            order_rows = list(
+                orders.values(
+                    "state_id",
+                    "state__name",
+                    "manage_staff_id",
+                    "manage_staff__name",
+                    "manage_staff__department_id__name",
+                    "family_id",
+                    "family__name",
+                ).annotate(
+                    total_orders=Count("id"),
+                    total_sales=Sum("total_amount"),
+                ).order_by()
+            )
+
+            # -------------------------------------------
+            # PRODUCT QUANTITY
+            # Separate aggregation prevents duplication
+            # of order totals.
+            # -------------------------------------------
+            quantity_rows = (
+                OrderItem.objects.filter(
+                    order_id__in=orders.values("id")
+                ).values(
+                    "order__state_id",
+                    "order__manage_staff_id",
+                    "order__family_id",
+                ).annotate(
+                    total_quantity=Sum("quantity")
+                ).order_by()
+            )
+
+            quantity_lookup = {
+                (
+                    row["order__state_id"],
+                    row["order__manage_staff_id"],
+                    row["order__family_id"],
+                ): row["total_quantity"] or 0
+
+                for row in quantity_rows
+            }
+
+            # -------------------------------------------
+            # GROUP SALES DATA
+            # -------------------------------------------
+            grouped_states = {}
+            overall_summary = self.empty_summary()
+
+            for row in order_rows:
+
+                normalized_state = self.normalize_state(
+                    row["state__name"]
+                )
+
+                quantity_key = (
+                    row["state_id"],
+                    row["manage_staff_id"],
+                    row["family_id"],
+                )
+
+                row_summary = {
+                    "total_orders": row["total_orders"],
+                    "total_sales": self.money(
+                        row["total_sales"]
+                    ),
+                    "total_quantity": quantity_lookup.get(
+                        quantity_key, 0
+                    ),
+                }
+
+                if normalized_state not in grouped_states:
+                    grouped_states[normalized_state] = {
+                        "state_name": row["state__name"],
+                        "summary": self.empty_summary(),
+                        "staff": {},
+                    }
+
+                state_data = grouped_states[normalized_state]
+
+                self.add_summary(
+                    state_data["summary"],
+                    row_summary
+                )
+
+                self.add_summary(
+                    overall_summary,
+                    row_summary
+                )
+
+                staff_key = row["manage_staff_id"]
+
+                if staff_key not in state_data["staff"]:
+                    state_data["staff"][staff_key] = {
+                        "staff_id": staff_key,
+                        "staff_name": row["manage_staff__name"],
+                        "department": (
+                            row["manage_staff__department_id__name"]
+                        ),
+                        "summary": self.empty_summary(),
+                        "families": {},
+                    }
+
+                staff_data = state_data["staff"][staff_key]
+
+                self.add_summary(
+                    staff_data["summary"],
+                    row_summary
+                )
+
+                current_family_id = row["family_id"]
+
+                if current_family_id not in staff_data["families"]:
+                    staff_data["families"][current_family_id] = {
+                        "family_id": current_family_id,
+                        "family_name": row["family__name"],
+                        "summary": self.empty_summary(),
+                    }
+
+                self.add_summary(
+                    staff_data["families"][
+                        current_family_id
+                    ]["summary"],
+                    row_summary
+                )
+
+            # -------------------------------------------
+            # BUILD STATE STAFF DETAILS
+            # -------------------------------------------
+            def build_staff_details(state_data):
+
+                staff_details = []
+
+                for staff_data in state_data["staff"].values():
+
+                    families = []
+
+                    for family_data in (
+                        staff_data["families"].values()
+                    ):
+                        families.append({
+                            "family_id": family_data["family_id"],
+                            "family_name": family_data["family_name"],
+                            **self.serialize_summary(
+                                family_data["summary"]
+                            ),
+                        })
+
+                    staff_details.append({
+                        "staff_id": staff_data["staff_id"],
+                        "staff_name": staff_data["staff_name"],
+                        "department": staff_data["department"],
+                        **self.serialize_summary(
+                            staff_data["summary"]
+                        ),
+                        "families": families,
+                    })
+
+                return sorted(
+                    staff_details,
+                    key=lambda item: item["total_sales"],
+                    reverse=True
+                )
+
+            # -------------------------------------------
+            # BUILD TERRITORY RESPONSE
+            # -------------------------------------------
+            territory_data = []
+            mapped_summary = self.empty_summary()
+
+            for territory in self.TERRITORIES:
+
+                if (
+                    territory_id
+                    and territory["id"] != int(territory_id)
+                ):
+                    continue
+
+                territory_summary = self.empty_summary()
+                territory_staff = {}
+                states_data = []
+
+                for state_name, gsdp in territory["states"]:
+
+                    normalized_name = self.normalize_state(
+                        state_name
+                    )
+
+                    if (
+                        selected_state_name
+                        and normalized_name != selected_state_name
+                    ):
+                        continue
+
+                    state_data = grouped_states.get(
+                        normalized_name,
+                        {
+                            "summary": self.empty_summary(),
+                            "staff": {},
+                        }
+                    )
+
+                    state_summary = state_data["summary"]
+
+                    self.add_summary(
+                        territory_summary,
+                        state_summary
+                    )
+
+                    staff_details = build_staff_details(
+                        state_data
+                    )
+
+                    # Aggregate staff performance
+                    # across all states in this territory.
+                    for staff_data in (
+                        state_data["staff"].values()
+                    ):
+                        current_staff_id = staff_data["staff_id"]
+
+                        if current_staff_id not in territory_staff:
+                            territory_staff[current_staff_id] = {
+                                "staff_id": current_staff_id,
+                                "staff_name": staff_data["staff_name"],
+                                "department": staff_data["department"],
+                                "summary": self.empty_summary(),
+                            }
+
+                        self.add_summary(
+                            territory_staff[
+                                current_staff_id
+                            ]["summary"],
+                            staff_data["summary"]
+                        )
+
+                    matching_state_ids = state_lookup.get(
+                        normalized_name, []
+                    )
+
+                    states_data.append({
+                        "state_id": (
+                            matching_state_ids[0]
+                            if len(matching_state_ids) == 1
+                            else None
+                        ),
+                        "state_ids": matching_state_ids,
+                        "state_name": state_name,
+                        "gsdp_lakh_crore": gsdp,
+                        **self.serialize_summary(state_summary),
+                        "staff_details": staff_details,
+                    })
+
+                if selected_state_name and not states_data:
+                    continue
+
+                # ---------------------------------------
+                # STATE SALES CONTRIBUTION
+                # ---------------------------------------
+                for state_data in states_data:
+                    state_data["sales_share_percentage"] = (
+                        self.percentage(
+                            Decimal(str(state_data["total_sales"])),
+                            territory_summary["total_sales"]
+                        )
+                    )
+
+                # ---------------------------------------
+                # TERRITORY STAFF PERFORMANCE
+                # ---------------------------------------
+                staff_performance = []
+
+                for staff_data in territory_staff.values():
+
+                    staff_performance.append({
+                        "staff_id": staff_data["staff_id"],
+                        "staff_name": staff_data["staff_name"],
+                        "department": staff_data["department"],
+                        **self.serialize_summary(
+                            staff_data["summary"]
+                        ),
+                        "sales_share_percentage": self.percentage(
+                            staff_data["summary"]["total_sales"],
+                            territory_summary["total_sales"]
+                        ),
+                    })
+
+                staff_performance.sort(
+                    key=lambda item: item["total_sales"],
+                    reverse=True
+                )
+
+                for rank, staff_data in enumerate(
+                    staff_performance, start=1
+                ):
+                    staff_data["rank"] = rank
+
+                self.add_summary(
+                    mapped_summary,
+                    territory_summary
+                )
+
+                territory_data.append({
+                    "territory_id": territory["id"],
+                    "territory_name": territory["name"],
+                    "zone": territory["zone"],
+                    "color": territory["color"],
+                    "gsdp_lakh_crore": territory["gsdp"],
+                    "market_share_percentage": (
+                        territory["market_share"]
+                    ),
+                    "allocated_bdo": 5,
+                    "allocated_micro_packs": 50,
+                    "allocated_selling_points": 550,
+                    "total_allocated_states": len(
+                        territory["states"]
+                    ),
+                    "active_states": sum(
+                        1 for state in states_data
+                        if state["total_orders"] > 0
+                    ),
+                    "active_bdm_count": sum(
+                        1 for staff in staff_performance
+                        if (staff["department"] or "").upper()
+                        == "BDM"
+                    ),
+                    "active_bdo_count": sum(
+                        1 for staff in staff_performance
+                        if (staff["department"] or "").upper()
+                        == "BDO"
+                    ),
+                    **self.serialize_summary(
+                        territory_summary
+                    ),
+                    "sales_share_percentage": self.percentage(
+                        territory_summary["total_sales"],
+                        overall_summary["total_sales"]
+                    ),
+                    "staff_performance": staff_performance,
+                    "states": states_data,
+                })
+
+            # -------------------------------------------
+            # UNMAPPED STATES
+            # Prevent missing sales in the report.
+            # -------------------------------------------
+            unmapped_states = []
+            unmapped_summary = self.empty_summary()
+
+            for normalized_name, state_data in (
+                grouped_states.items()
+            ):
+
+                if normalized_name in state_territory_map:
+                    continue
+
+                self.add_summary(
+                    unmapped_summary,
+                    state_data["summary"]
+                )
+
+                unmapped_states.append({
+                    "state_name": state_data["state_name"],
+                    **self.serialize_summary(
+                        state_data["summary"]
+                    ),
+                    "staff_details": build_staff_details(
+                        state_data
+                    ),
+                })
+
+            # -------------------------------------------
+            # FINAL RESPONSE
+            # -------------------------------------------
+            return Response({
+                "status": "success",
+                "message": (
+                    "BDM territory sales report fetched successfully."
+                ),
+                "filters": {
+                    "start_date": start_date or None,
+                    "end_date": end_date or None,
+                    "family_id": int(family_id) if family_id else None,
+                    "territory_id": (
+                        int(territory_id) if territory_id else None
+                    ),
+                    "state_id": int(state_id) if state_id else None,
+                    "staff_id": int(staff_id) if staff_id else None,
+                    "department": department or None,
+                },
+                "india_market_summary": {
+                    "gsdp_year": "2025-26",
+                    "total_gsdp_lakh_crore": 374.8,
+                    "total_bdm": 4,
+                    "total_bdo": 20,
+                    "total_micro_packs": 200,
+                    "total_selling_points": 2200,
+                },
+                "sales_summary": {
+                    **self.serialize_summary(
+                        overall_summary
+                    ),
+                    "mapped_sales": float(
+                        mapped_summary["total_sales"]
+                    ),
+                    "unmapped_sales": float(
+                        unmapped_summary["total_sales"]
+                    ),
+                    "total_territories": len(territory_data),
+                },
+                "territories": territory_data,
+                "unmapped_states": unmapped_states,
+            }, status=status.HTTP_200_OK)
+
+        except Exception:
+            logger.exception(
+                "Error fetching BDM territory sales report"
+            )
+
+            return Response({
+                "status": "error",
+                "message": (
+                    "Unable to fetch BDM territory sales report."
+                ),
+            }, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
