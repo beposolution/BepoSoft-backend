@@ -530,6 +530,9 @@ urlpatterns = [
     # customer data
     path("api/customers/shipping/addresses/", CustomerWithShippingAddressView.as_view()),
 
+    # BDM Territory-wise Sales Report GET API
+    path("api/reports/bdm/territory/sales/", BDMTerritorySalesReportView.as_view()),
+
     # mail box
     path("api/internal/mails/", InternalMailView.as_view(), name="internal-mails"),
     path("api/internal/mails/<int:pk>/", InternalMailDetailView.as_view(), name="internal-mail-detail"),
