@@ -46715,7 +46715,7 @@ class BDMTerritorySalesReportView(BaseTokenView):
     TERRITORIES = [
         {
             "id": 1,
-            "name": "BDM-1",
+            "name": "Territory-1",
             "zone": "WEST + NORTH-EAST",
             "color": "#C00000",
             "gsdp": 92.5,
@@ -46730,7 +46730,7 @@ class BDMTerritorySalesReportView(BaseTokenView):
         },
         {
             "id": 2,
-            "name": "BDM-2",
+            "name": "Territory-2",
             "zone": "SOUTH + NORTH + CENTRAL",
             "color": "#ED7D31",
             "gsdp": 96.0,
@@ -46753,7 +46753,7 @@ class BDMTerritorySalesReportView(BaseTokenView):
         },
         {
             "id": 3,
-            "name": "BDM-3",
+            "name": "Territory-3",
             "zone": "SOUTH + EAST + NORTH",
             "color": "#107C41",
             "gsdp": 91.7,
@@ -46769,7 +46769,7 @@ class BDMTerritorySalesReportView(BaseTokenView):
         },
         {
             "id": 4,
-            "name": "BDM-4",
+            "name": "Territory-4",
             "zone": "NORTH + WEST + SOUTH",
             "color": "#7030A0",
             "gsdp": 94.6,
@@ -46814,9 +46814,7 @@ class BDMTerritorySalesReportView(BaseTokenView):
         "Refunded",
         "Return",
         "Return From Delivery",
-        "Waiting For Confirmation",
         "Order Request by Warehouse",
-        "Pre Booked",
     ]
 
     @classmethod
